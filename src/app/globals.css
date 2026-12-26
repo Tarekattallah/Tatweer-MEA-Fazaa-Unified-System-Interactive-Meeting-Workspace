@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --tatweer-navy: #061838;
+  --tatweer-navy-mid: #0a2351;
+  --tatweer-blue: #0046b8;
+  --tatweer-cyan: #009ce6;
+  --tatweer-gold: #c99a2e;
+  --tatweer-gold-light: #e5b94b;
+  --tatweer-emerald: #0d9488;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+[dir="rtl"] {
+  font-family: "Tajawal", "Alexandria", "Segoe UI", system-ui, sans-serif;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4 {
+  font-family: "Alexandria", "Tajawal", "Segoe UI", system-ui, sans-serif;
+}
+
+[dir="ltr"] {
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Tatweer subtle geometric lattice background */
+.tatweer-lattice {
+  background-image: radial-gradient(rgba(6, 24, 56, 0.045) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Smooth reveal animation for progressive disclosure */
+@keyframes revealUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-reveal {
+  animation: revealUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Animated flowing dashed connector for workflows */
+@keyframes flowDash {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.workflow-arrow-active {
+  stroke-dasharray: 6 4;
+  animation: flowDash 0.9s linear infinite;
+}
+
+@keyframes pulseRing {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 156, 230, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(0, 156, 230, 0);
+  }
+}
+
+.workflow-node-active {
+  animation: pulseRing 1.9s ease-in-out infinite;
+}
+
+/* Print / PDF Export styles */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #061838 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-break-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-card {
+    box-shadow: none !important;
+    border: 1px solid #d5e0ec !important;
+  }
+}
