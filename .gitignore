@@ -4,6 +4,8 @@ out/
 .env
 .env.local
 .env.*.local
-data/meetings.local.json
+data/*.local.json
+data/*.tmp
+tsconfig.tsbuildinfo
 npm-debug.log*
 .DS_Store

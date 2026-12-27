@@ -1,64 +1,88 @@
-# Fazaa — Interactive Meeting Workspace (Tatweer MEA)
+# Fazaa Meeting Workspace V2 (Tatweer MEA)
 
-A bilingual (**English / Arabic RTL**) interactive meeting agenda, requirements review, animated process flow visualizer, and live decision workspace built with **Next.js (App Router) + TypeScript + Tailwind CSS + MongoDB Atlas**.
+A responsive, multi-user, role-based, collaborative meeting and executive presentation workspace built for **Tatweer MEA — Fazaa Unified System** using **Next.js 15 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS**, and **MongoDB Atlas** (with automatic local JSON fallback for offline/dev use).
 
 ---
 
-## Key Capabilities
+## Key V2 Capabilities (Epics 01–10)
 
-- **100% Dynamic (Add, Edit, Delete, Reorder Everything):**
-  - Switch between **Meeting Mode** (clean executive UI) and **Edit Mode** (`E` shortcut) to add/edit/delete/reorder **Topics**, **Requirements**, **Workflow Steps & Actors**, **Before vs. After Comparisons**, **Overview KPIs**, **Next Actions**, and **Configurable Lists** (Sources, Types, Modules, Actors, Target Phases).
-  - **Multi-Meeting Manager:** Create new blank meetings, clone previous meetings, import/export `.json`, or reset to the pre-loaded Fazaa Post-Demo seed.
-- **Interactive Progressive Disclosure:**
-  - Reveal each requirement step-by-step via **Complete & Continue** (or `Space`), or jump directly to any section (**Current State → Requested Change → Proposed Implementation → Impact Analysis → Business Decision**).
-- **Animated Workflow & Before vs. After:**
-  - Interactive Play / Pause / Step-by-Step animated arrows between actors (`Partner`, `KAM`, `Finance`, `Legal`, `Management`, `Elsa`, `UAE PASS`, `Firebase`) with inline Workflow Builder in Edit Mode.
-- **Live Decision Tracking, Meeting Notes & PDF Summary:**
-  - Track every item as **Approved**, **Needs Clarification**, **Deferred**, **Rejected**, or **Pending**, assign Phase & Owner, capture live notes, and export a Tatweer-branded **Meeting Summary PDF** (`Print / Save as PDF`).
-- **Full Bilingual (AR / EN) with RTL Support:**
-  - Instant top-bar toggle switching UI, layout direction (`rtl` / `ltr`), and seeded content.
+1. **Dynamic Meeting Agenda Builder (EPIC 01)**
+   - **Master Content Library** (`master_modules`, `master_topics`, `master_requirements`) is decoupled from per-meeting agendas (`meeting_agenda_items`).
+   - Hosts create independent meetings, choose specific modules/topics/requirements, add custom items, drag-and-drop reorder, assign estimated durations, and preview agendas before presenting.
+   - **Strict Meeting-Specific Visibility**: Both UI and API (`GET /api/meetings/[id]`, `GET /api/master`) ensure participants only ever see the agenda authorized for their meeting.
+   - **Meeting Lifecycle & Historical Integrity**: Supports `draft`, `scheduled`, `in_progress`, `paused`, `completed`, and `archived` statuses. Completed/archived meetings freeze into read-only historical snapshots and can be duplicated into new draft meetings.
+
+2. **Authentication, RBAC & Meeting Invitations (EPIC 02)**
+   - Persistent user accounts (`scrypt` salted password hashing + HMAC-SHA256 signed `HttpOnly` session cookies).
+   - Three roles:
+     - **Administrator (`admin`)**: Full Master Library CRUD, User & Role management, all meetings.
+     - **Presenter / Host (`presenter`)**: Agenda Builder, Live Presentation controls, Official Decisions, Action Items, Participant Invitations, Master Library read-only browse.
+     - **Participant (`participant`)**: Scoped meeting agenda, Follow Presenter / Independent View, Contextual Notes (Personal / Shared with Host / Shared with All), Notes Hub & Exports.
+   - Unique per-meeting invitation links (`/invite/[token]`) that never expose other meetings.
+
+3. **Contextual Notes System & Centralized Notes Hub (EPIC 03 & 04)**
+   - Consistent **Add Note** trigger with live badge counter beside every content element (agenda item, topic, requirement, current state, requested change, proposed implementation, impact analysis, business rules, decision questions, workflow steps, before/after items, diagrams, and official decisions).
+   - Lightweight desktop side panel & responsive mobile bottom sheet (`NotesDrawer`) with explicit visibility controls (`personal`, `host_shared`, `all_participants`), categories, edit/delete confirmation, and question resolution.
+   - **Centralized Notes Hub** with 6 views (`My Notes`, `All Authorized Notes`, `By Participant`, `By Topic`, `Unresolved Questions`, `Action Items`), clickable URL-based **Deep Linking** (auto-opens topic, requirement, step, highlights target element, and opens note), archived-element preservation warnings, and **Excel (`.xlsx`) + PDF** export.
+
+4. **Live Collaborative Presentation & Animated Workflows (EPIC 05)**
+   - Dedicated **Presenter Mode** (fullscreen, keyboard navigation `←/→/Space/F/Esc`, hides admin controls).
+   - **Auto-Collapsing Progressive Disclosure** (Steps 1–5 collapse with a reopenable completed badge when advancing, plus optional `Expand All`).
+   - **Follow Presenter vs. Independent View** with live sync (`/api/meetings/[id]/sync`), **Return to Live Presentation** button, and **unsaved-note draft protection** so participants never lose in-progress notes when the presenter advances slides.
+   - **Enhanced Animated Workflows**: Play/Pause/Prev/Next/Reset controls, **parallel approval lanes**, **decision branches**, Before vs. After comparisons, and `prefers-reduced-motion` support.
+
+5. **Requirement Traceability, Separate Discussion/Decisions & Meeting Summary (EPIC 06 & 07)**
+   - Full requirement traceability: unique code, `requestedBy` (strictly `"Not Specified"` when unknown — never assumes document author is requester), multi-source references, related user stories, business rules, affected modules, dependencies, acceptance criteria, and business questions.
+   - Strict separation of **Discussion Progress** (`not_started`, `in_progress`, `discussed`, `skipped`) from **Official Decision** (`pending`, `approved`, `needs_clarification`, `deferred`, `rejected`) with full **Decision Change History** and one-click conversion into **Action Items**.
+   - Consolidated **Meeting Summary & Closure** page with attendees, agenda progress, categorized decisions with clickable references, participant notes by author, unresolved questions, action items, next-meeting recommendations, and PDF/Excel export.
+
+6. **Responsive Bilingual Design & Scoped Multi-User Architecture (EPIC 08–10)**
+   - Full Arabic RTL & English LTR support across `320px` to `2560px` viewports.
+   - 12 normalized entities/collections (`users`, `master_modules`, `master_topics`, `master_requirements`, `meetings`, `meeting_participants`, `meeting_agenda_items`, `presentation_sessions`, `notes`, `decisions`, `action_items`, `activity_history`) with safe automatic V1 data migration (`data/meetings.local.json` → `data/v2-store.local.json` / MongoDB).
+   - Dedicated scoped endpoints (`/notes`, `/decisions`, `/presentation`, `/agenda`, `/actions`, `/participants`, `/sync`) — never overwrites monolithic meeting blobs.
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local`:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `MONGODB_URI` | Optional (Recommended for Prod) | MongoDB Atlas connection string. If omitted, the app runs seamlessly with atomic local JSON persistence at `data/v2-store.local.json`. |
+| `MONGODB_DB` | Optional | Target MongoDB database name (default: `fazaa_meeting_workspace`). |
+| `SESSION_SECRET` | **Required in Production** | High-entropy random secret used to sign `HttpOnly` HMAC-SHA256 session cookies. |
+| `NEXT_PUBLIC_APP_URL` | Optional | Public base URL (e.g. `https://your-app.vercel.app`) for invitation links. |
+
+---
+
+## Demo Accounts (Seeded Automatically)
+
+All demo accounts share password: **`Fazaa@2026!`**
+
+| Role | Email | Capabilities |
+| --- | --- | --- |
+| Administrator | `admin@tatweer.example` | Master Library CRUD, User Roles, All Meetings |
+| Presenter / Host | `host@tatweer.example` | Agenda Builder, Live Presentation, Decisions, Invites |
+| Participant 1 | `ahmed@fazaa.example` | Scoped Agenda, Follow Presenter, Personal/Shared Notes |
+| Participant 2 | `sara@fazaa.example` | Scoped Agenda, Independent View, Personal/Shared Notes |
 
 ---
 
 ## Local Development
 
+> **Windows PowerShell note:** If script execution policy blocks `npm`, use `npm.cmd` and `npx.cmd`.
+
 ```bash
-cd fazaa-meeting-workspace
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 
-Open `http://localhost:3050`.
+Open [http://localhost:3000](http://localhost:3000).
 
-> **Zero-Config Local Mode:** When `MONGODB_URI` is empty, the app automatically saves all meetings and edits to `data/meetings.local.json` (plus a browser `localStorage` mirror).
+## Production Build
 
----
-
-## Connect MongoDB Atlas
-
-1. Create a free cluster on [MongoDB Atlas](https://www.mongodb.com/atlas).
-2. Create a Database User and allow network access (`0.0.0.0/0` for Vercel/Render).
-3. Copy your connection string and set environment variables (`.env.local` locally, or in Vercel / Render dashboard):
-
-```env
-MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
-MONGODB_DB=fazaa_meeting_workspace
+```bash
+npm.cmd run build
+npm.cmd run start
 ```
-
-The header status badge automatically switches to **MongoDB Atlas** when connected, and seeds the default Fazaa Post-Demo Review meeting into the `meetings` collection on first load.
-
----
-
-## Deploy to Vercel (Recommended — 1 Click)
-
-1. Push `fazaa-meeting-workspace` to GitHub / GitLab / Bitbucket.
-2. Import the repository in **Vercel** (Framework Preset: **Next.js**).
-3. Add Environment Variables: `MONGODB_URI` and `MONGODB_DB`.
-4. Click **Deploy**.
-
-## Deploy to Render
-
-1. Create a new **Web Service** on **Render** pointing to this directory.
-2. **Build Command:** `npm install && npm run build`
-3. **Start Command:** `npm run start`
-4. Add Environment Variables: `MONGODB_URI` and `MONGODB_DB`.

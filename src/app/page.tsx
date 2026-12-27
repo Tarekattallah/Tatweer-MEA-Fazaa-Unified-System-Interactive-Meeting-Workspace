@@ -2,986 +2,1490 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  LayoutDashboard,
-  ListOrdered,
-  FileSpreadsheet,
-  GitBranch,
-  CheckSquare,
-  FileCheck2,
-  Pencil,
-  Presentation,
-  Maximize2,
-  Minimize2,
-  Languages,
-  Database,
-  FolderKanban,
-  Sliders,
-  Plus,
+  BookOpen,
   CheckCircle2,
+  ClipboardCheck,
+  Database,
+  Eye,
+  FileCheck2,
+  GitBranch,
+  Globe,
+  LayoutDashboard,
+  ListChecks,
   Loader2,
-  AlertCircle,
+  Lock,
+  LogOut,
+  Maximize2,
+  Menu,
+  MessageSquareText,
+  Minimize2,
+  Presentation,
+  Radio,
+  SlidersHorizontal,
+  Users,
+  Wifi,
+  WifiOff,
+  X,
 } from "lucide-react";
 import type {
+  ContextualNote,
+  DecisionStatus,
+  DiscussionStatus,
   Lang,
-  Meeting,
-  Requirement,
+  MeetingRecord,
+  MeetingStatus,
+  MeetingWorkspacePayload,
+  NextAction,
+  NoteCategory,
+  NoteTargetType,
+  NoteVisibility,
+  PublicUser,
+  ResolvedAgendaTopic,
+  ResolvedRequirement,
   StorageHealth,
-  Topic,
   WorkspaceSection,
 } from "@/types/meeting";
-import { createDefaultSeedMeeting, DEFAULT_CONFIG_LISTS } from "@/data/seedMeeting";
-import { pickText, UI_TEXT } from "@/lib/i18n";
+import {
+  MEETING_STATUS_META,
+  pickText,
+  ROLE_META,
+  UI_TEXT,
+} from "@/lib/i18n";
 import { TatweerLogo } from "@/components/TatweerLogo";
-import { OverviewSection } from "@/components/OverviewSection";
-import { AgendaSection, renderTopicIcon } from "@/components/AgendaSection";
-import { TopicWorkspace } from "@/components/TopicWorkspace";
-import { ProcessLabSection } from "@/components/ProcessLabSection";
-import { DecisionsBoard } from "@/components/DecisionsBoard";
-import { MeetingSummarySection } from "@/components/MeetingSummarySection";
-import { RequirementEditorModal } from "@/components/RequirementEditorModal";
-import { TopicEditorModal } from "@/components/TopicEditorModal";
-import { SettingsListsModal } from "@/components/SettingsListsModal";
-import { MeetingsManagerModal } from "@/components/MeetingsManagerModal";
+import AuthGate from "@/components/AuthGate";
+import OverviewSection from "@/components/OverviewSection";
+import AgendaSection from "@/components/AgendaSection";
+import TopicWorkspace from "@/components/TopicWorkspace";
+import ProcessLabSection from "@/components/ProcessLabSection";
+import NotesHubSection from "@/components/NotesHubSection";
+import DecisionsBoard from "@/components/DecisionsBoard";
+import MeetingSummarySection from "@/components/MeetingSummarySection";
+import AgendaBuilderSection from "@/components/AgendaBuilderSection";
+import MasterLibrarySection from "@/components/MasterLibrarySection";
+import NotesDrawer from "@/components/NotesDrawer";
+import type { NoteTargetContext } from "@/components/NoteTrigger";
 
-const LOCAL_CACHE_KEY = "fazaa_meeting_workspace_cache_v1";
+function targetTypeToStep(type: NoteTargetType): number {
+  switch (type) {
+    case "current_state":
+      return 0;
+    case "requested_change":
+      return 1;
+    case "proposed_implementation":
+    case "workflow_step":
+    case "before_after":
+    case "diagram":
+      return 2;
+    case "impact_analysis":
+      return 3;
+    case "decision":
+    case "decision_question":
+      return 4;
+    default:
+      return 0;
+  }
+}
 
-export default function FazaaMeetingWorkspacePage() {
+export default function FazaaWorkspacePage() {
   const [lang, setLang] = useState<Lang>("en");
-  const [meetings, setMeetings] = useState<Meeting[]>(() => [createDefaultSeedMeeting()]);
-  const [activeMeetingId, setActiveMeetingId] = useState<string>(
-    "fazaa-post-demo-review-2026"
-  );
+  const [authChecked, setAuthChecked] = useState(false);
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [health, setHealth] = useState<StorageHealth | null>(null);
+
+  // Meetings & Active Workspace
+  const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
+  const [activeMeetingId, setActiveMeetingId] = useState<string>("");
+  const [workspace, setWorkspace] = useState<MeetingWorkspacePayload | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [connectionOk, setConnectionOk] = useState(true);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  // Navigation & Presentation State
   const [section, setSection] = useState<WorkspaceSection>("overview");
   const [activeTopicId, setActiveTopicId] = useState<string>("");
-  const [activeReqId, setActiveReqId] = useState<string | null>(null);
-  const [editMode, setEditMode] = useState<boolean>(false);
-  const [presentMode, setPresentMode] = useState<boolean>(false);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [storageHealth, setStorageHealth] = useState<StorageHealth>({
-    mode: "local-json",
-    connected: true,
-  });
-  const [hydrated, setHydrated] = useState<boolean>(false);
+  const [activeReqId, setActiveReqId] = useState<string>("");
+  const [activeStep, setActiveStep] = useState<number>(0);
+  const [expandAll, setExpandAll] = useState<boolean>(false);
+  const [activeWorkflowStep, setActiveWorkflowStep] = useState<number>(0);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Modals
-  const [reqModal, setReqModal] = useState<{
-    topicId: string;
-    editing: Requirement | null;
-  } | null>(null);
-  const [topicModal, setTopicModal] = useState<{ editing: Topic | null } | null>(null);
-  const [listsModalOpen, setListsModalOpen] = useState<boolean>(false);
-  const [meetingsModalOpen, setMeetingsModalOpen] = useState<boolean>(false);
+  // Follow Presenter vs Independent View (EPIC 05 TASK 05.03)
+  const [followPresenter, setFollowPresenter] = useState(true);
+  const [presenterMovedWhileDrafting, setPresenterMovedWhileDrafting] = useState(false);
+  const noteDraftDirtyRef = useRef(false);
+  const lastAppliedPresTimestampRef = useRef<string>("");
 
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Contextual Notes Drawer & Deep-Link Highlighting
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTarget, setDrawerTarget] = useState<NoteTargetContext | null>(null);
+  const [highlightedElementId, setHighlightedElementId] = useState<string | null>(null);
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const t = UI_TEXT[lang];
-  const isRtl = lang === "ar";
+  const isAr = lang === "ar";
 
-  const activeMeeting = useMemo(() => {
-    return meetings.find((m) => m.id === activeMeetingId) || meetings[0];
-  }, [meetings, activeMeetingId]);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2800);
+  }, []);
 
-  const activeTopic = useMemo(() => {
-    if (!activeMeeting) return null;
-    return (
-      activeMeeting.topics.find((tp) => tp.id === activeTopicId) ||
-      activeMeeting.topics[0] ||
-      null
-    );
-  }, [activeMeeting, activeTopicId]);
-
-  // Apply dir & lang on <html>
+  // Sync HTML dir/lang
   useEffect(() => {
+    document.documentElement.dir = isAr ? "rtl" : "ltr";
     document.documentElement.lang = lang;
-    document.documentElement.dir = isRtl ? "rtl" : "ltr";
-  }, [lang, isRtl]);
+  }, [lang, isAr]);
 
-  // Load initial data from API (MongoDB Atlas or Local JSON) + check health
+  // Initial auth & health check
   useEffect(() => {
-    let cancelled = false;
-    async function boot() {
+    let mounted = true;
+    (async () => {
       try {
-        const [healthRes, meetingsRes] = await Promise.all([
-          fetch("/api/health", { cache: "no-store" }),
-          fetch("/api/meetings", { cache: "no-store" }),
+        const [meRes, healthRes] = await Promise.all([
+          fetch("/api/auth/me"),
+          fetch("/api/health"),
         ]);
-
-        if (!cancelled && healthRes.ok) {
-          const h = (await healthRes.json()) as StorageHealth;
-          setStorageHealth(h);
+        if (!mounted) return;
+        if (meRes.ok) {
+          const data = await meRes.json();
+          setUser(data.user || null);
         }
-
-        if (!cancelled && meetingsRes.ok) {
-          const data = (await meetingsRes.json()) as { meetings?: Meeting[] };
-          if (data.meetings && data.meetings.length > 0) {
-            setMeetings(data.meetings);
-            setActiveMeetingId(data.meetings[0].id);
-            setActiveTopicId(data.meetings[0].topics[0]?.id || "");
-            setActiveReqId(data.meetings[0].topics[0]?.requirements[0]?.id || null);
-            setHydrated(true);
-            return;
-          }
+        if (healthRes.ok) {
+          setHealth(await healthRes.json());
         }
       } catch {
-        // fallback to localStorage cache if API unreachable
-        try {
-          const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-          if (cached && !cancelled) {
-            const parsed = JSON.parse(cached) as Meeting[];
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setMeetings(parsed);
-              setActiveMeetingId(parsed[0].id);
-              setActiveTopicId(parsed[0].topics[0]?.id || "");
+        // ignore
+      } finally {
+        if (mounted) setAuthChecked(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Load authorized meetings list once authenticated
+  const loadMeetings = useCallback(async (preferredMeetingId?: string) => {
+    const res = await fetch("/api/meetings");
+    if (!res.ok) return;
+    const data = await res.json();
+    const list: MeetingRecord[] = data.meetings || [];
+    setMeetings(list);
+
+    const urlMeeting =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("meeting") || undefined
+        : undefined;
+    const targetId =
+      preferredMeetingId ||
+      (urlMeeting && list.some((m) => m.id === urlMeeting) ? urlMeeting : undefined) ||
+      (list.some((m) => m.id === activeMeetingId) ? activeMeetingId : undefined) ||
+      list[0]?.id ||
+      "";
+    setActiveMeetingId(targetId);
+  }, [activeMeetingId]);
+
+  useEffect(() => {
+    if (user) {
+      loadMeetings();
+    }
+  }, [user, loadMeetings]);
+
+  // Load full scoped workspace for activeMeetingId
+  const loadWorkspace = useCallback(
+    async (meetingId: string, silent = false) => {
+      if (!meetingId) return;
+      if (!silent) setLoadingWorkspace(true);
+      try {
+        const res = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}`);
+        if (!res.ok) {
+          setConnectionOk(false);
+          return;
+        }
+        const data: MeetingWorkspacePayload = await res.json();
+        setWorkspace(data);
+        setConnectionOk(true);
+
+        // Initialize topic & requirement from presentation session or URL deep link
+        const params =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+        const urlTopic = params?.get("topic");
+        const urlReq = params?.get("req");
+        const urlStep = params?.get("step");
+        const urlEl = params?.get("el");
+        const urlNote = params?.get("note");
+
+        const firstTopic = data.agenda[0];
+        const initTopicId =
+          (urlTopic && data.agenda.some((a) => a.topicId === urlTopic) ? urlTopic : "") ||
+          (data.presentation.activeTopicId &&
+          data.agenda.some((a) => a.topicId === data.presentation.activeTopicId)
+            ? data.presentation.activeTopicId
+            : "") ||
+          firstTopic?.topicId ||
+          "";
+
+        const initTopic = data.agenda.find((a) => a.topicId === initTopicId) || firstTopic;
+        const initReqId =
+          (urlReq && initTopic?.requirements.some((r) => r.id === urlReq) ? urlReq : "") ||
+          (data.presentation.activeRequirementId &&
+          initTopic?.requirements.some((r) => r.id === data.presentation.activeRequirementId)
+            ? data.presentation.activeRequirementId
+            : "") ||
+          initTopic?.requirements[0]?.id ||
+          "";
+
+        if (!silent) {
+          setActiveTopicId(initTopicId);
+          setActiveReqId(initReqId);
+          setActiveStep(urlStep ? Number(urlStep) || 0 : data.presentation.activeStep || 0);
+          setExpandAll(Boolean(data.presentation.expandAll));
+          setActiveWorkflowStep(data.presentation.activeWorkflowStep || 0);
+          lastAppliedPresTimestampRef.current = data.presentation.updatedAt;
+
+          // If deep-link URL params are present, open Requirements & scroll/highlight!
+          if (urlTopic || urlReq || urlEl) {
+            setSection("requirements");
+            if (urlEl) {
+              setHighlightedElementId(urlEl);
+              setTimeout(() => {
+                document
+                  .getElementById(`el-${urlEl}`)
+                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }, 350);
+              setTimeout(() => setHighlightedElementId(null), 4500);
+            }
+            if (urlNote) {
+              const found = data.notes.find((n) => n.id === urlNote);
+              if (found) {
+                setHighlightedNoteId(found.id);
+                setDrawerTarget({
+                  moduleId: found.moduleId,
+                  topicId: found.topicId,
+                  requirementId: found.requirementId,
+                  targetElementType: found.targetElementType,
+                  targetElementId: found.targetElementId,
+                  targetElementTitle: found.targetElementTitle,
+                  contextTrail: found.contextTrail,
+                  contentVersion: found.contentVersion,
+                });
+                setDrawerOpen(true);
+              }
             }
           }
-        } catch {
-          // ignore
-        }
-      }
-      if (!cancelled) setHydrated(true);
-    }
-    boot();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Persist active meeting to API + localStorage (debounced)
-  const persistMeeting = useCallback((updated: Meeting) => {
-    setSaveState("saving");
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-
-    saveTimerRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/meetings/${encodeURIComponent(updated.id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updated),
-        });
-        if (res.ok) {
-          setSaveState("saved");
-        } else {
-          setSaveState("error");
         }
       } catch {
-        setSaveState("error");
+        setConnectionOk(false);
+      } finally {
+        if (!silent) setLoadingWorkspace(false);
       }
-    }, 450);
-  }, []);
-
-  // Keep localStorage mirror fresh
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(meetings));
-    } catch {
-      // ignore quota
-    }
-  }, [meetings, hydrated]);
-
-  const updateActiveMeeting = useCallback(
-    (updater: (m: Meeting) => Meeting) => {
-      setMeetings((prev) =>
-        prev.map((m) => {
-          if (m.id !== activeMeetingId) return m;
-          const next = { ...updater(m), updatedAt: new Date().toISOString() };
-          persistMeeting(next);
-          return next;
-        })
-      );
     },
-    [activeMeetingId, persistMeeting]
+    []
   );
 
-  // Fullscreen toggle for Presentation Mode
-  const togglePresentMode = useCallback(async () => {
-    setPresentMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setEditMode(false);
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      } else if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
-      }
-      return next;
-    });
-  }, []);
-
   useEffect(() => {
-    const onFsChange = () => {
-      if (!document.fullscreenElement) setPresentMode(false);
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
+    if (user && activeMeetingId) {
+      loadWorkspace(activeMeetingId, false);
+    }
+  }, [user, activeMeetingId, loadWorkspace]);
 
-  // Global keyboard shortcuts (E = edit mode, F = presentation mode, Arrows = topic navigation)
+  // Multi-User Live Sync Polling (EPIC 05 TASK 05.03 + EPIC 10 TASK 10.02)
+  useEffect(() => {
+    if (!user || !activeMeetingId) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/sync`);
+        if (!res.ok) {
+          setConnectionOk(false);
+          return;
+        }
+        const sync = await res.json();
+        setConnectionOk(true);
+
+        setWorkspace((prev) =>
+          prev
+            ? {
+                ...prev,
+                meeting: { ...prev.meeting, status: sync.meetingStatus },
+                presentation: sync.presentation,
+                participants: sync.participants,
+                notes: sync.notes,
+                decisions: sync.decisions,
+                actions: sync.actions,
+                agenda: sync.agenda,
+                isReadOnly: sync.isReadOnly,
+              }
+            : prev
+        );
+
+        // Apply live presenter navigation if user is NOT the presenter who pushed it
+        const pres = sync.presentation;
+        if (
+          pres &&
+          pres.updatedAt &&
+          pres.updatedAt !== lastAppliedPresTimestampRef.current &&
+          pres.updatedByUserId !== user.id
+        ) {
+          lastAppliedPresTimestampRef.current = pres.updatedAt;
+          if (followPresenter) {
+            if (noteDraftDirtyRef.current) {
+              // NEVER drop participant's unsaved note draft! (TASK 05.03)
+              setPresenterMovedWhileDrafting(true);
+            } else {
+              if (pres.activeTopicId) setActiveTopicId(pres.activeTopicId);
+              if (pres.activeRequirementId) setActiveReqId(pres.activeRequirementId);
+              if (typeof pres.activeStep === "number") setActiveStep(pres.activeStep);
+              if (typeof pres.expandAll === "boolean") setExpandAll(pres.expandAll);
+              if (typeof pres.activeWorkflowStep === "number") {
+                setActiveWorkflowStep(pres.activeWorkflowStep);
+              }
+            }
+          }
+        }
+      } catch {
+        setConnectionOk(false);
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [user, activeMeetingId, followPresenter]);
+
+  // Scoped Presenter Sync Push (only host/admin pushes live presentation state)
+  const pushPresentationState = useCallback(
+    async (patch: {
+      activeTopicId?: string;
+      activeRequirementId?: string;
+      activeStep?: number;
+      expandAll?: boolean;
+      activeWorkflowStep?: number;
+    }) => {
+      if (!workspace?.canControlPresentation || !activeMeetingId) return;
+      try {
+        const res = await fetch(
+          `/api/meetings/${encodeURIComponent(activeMeetingId)}/presentation`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+          }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          lastAppliedPresTimestampRef.current = data.presentation.updatedAt;
+        }
+      } catch {
+        // silent retry on next action
+      }
+    },
+    [workspace?.canControlPresentation, activeMeetingId]
+  );
+
+  // Navigation wrappers respecting Host Broadcast vs Participant Independent View
+  const navigateToTopic = useCallback(
+    (topicId: string, reqId?: string, step = 0, userInitiated = true) => {
+      const tp = workspace?.agenda.find((a) => a.topicId === topicId);
+      const nextReq = reqId || tp?.requirements[0]?.id || "";
+      setActiveTopicId(topicId);
+      setActiveReqId(nextReq);
+      setActiveStep(step);
+      setSection("requirements");
+      setMobileMenuOpen(false);
+
+      if (workspace?.canControlPresentation) {
+        pushPresentationState({
+          activeTopicId: topicId,
+          activeRequirementId: nextReq,
+          activeStep: step,
+        });
+      } else if (userInitiated) {
+        setFollowPresenter(false);
+      }
+    },
+    [workspace, pushPresentationState]
+  );
+
+  const handleSelectReq = useCallback(
+    (reqId: string) => {
+      setActiveReqId(reqId);
+      setActiveStep(0);
+      if (workspace?.canControlPresentation) {
+        pushPresentationState({
+          activeTopicId,
+          activeRequirementId: reqId,
+          activeStep: 0,
+        });
+      } else {
+        setFollowPresenter(false);
+      }
+    },
+    [workspace?.canControlPresentation, activeTopicId, pushPresentationState]
+  );
+
+  const handleActiveStepChange = useCallback(
+    (step: number) => {
+      setActiveStep(step);
+      if (workspace?.canControlPresentation) {
+        pushPresentationState({ activeStep: step });
+      } else {
+        setFollowPresenter(false);
+      }
+    },
+    [workspace?.canControlPresentation, pushPresentationState]
+  );
+
+  const handleReturnToLive = () => {
+    if (!workspace) return;
+    const pres = workspace.presentation;
+    setFollowPresenter(true);
+    setPresenterMovedWhileDrafting(false);
+    if (pres.activeTopicId) setActiveTopicId(pres.activeTopicId);
+    if (pres.activeRequirementId) setActiveReqId(pres.activeRequirementId);
+    setActiveStep(pres.activeStep || 0);
+    setExpandAll(Boolean(pres.expandAll));
+    setActiveWorkflowStep(pres.activeWorkflowStep || 0);
+    setSection("requirements");
+    showToast(t.presenterSyncedToast);
+  };
+
+  // Keyboard shortcuts for Presenter Mode (EPIC 05 TASK 05.01)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-      if (reqModal || topicModal || listsModalOpen || meetingsModalOpen) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-      if (e.key === "e" || e.key === "E") {
-        setEditMode((v) => !v);
-      } else if (e.key === "f" || e.key === "F") {
-        togglePresentMode();
-      } else if (
-        (e.key === "ArrowRight" || e.key === "ArrowLeft") &&
-        section === "requirements" &&
-        activeMeeting &&
-        activeTopic
-      ) {
-        const topics = activeMeeting.topics;
-        const idx = topics.findIndex((tp) => tp.id === activeTopic.id);
-        const forward = isRtl ? e.key === "ArrowLeft" : e.key === "ArrowRight";
-        const nextIdx = forward ? idx + 1 : idx - 1;
-        if (nextIdx >= 0 && nextIdx < topics.length) {
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "Escape" && presentationMode) {
+        setPresentationMode(false);
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      } else if (e.key.toLowerCase() === "f" && presentationMode) {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      } else if (section === "requirements" && workspace) {
+        if (e.key === " " && !expandAll) {
           e.preventDefault();
-          setActiveTopicId(topics[nextIdx].id);
-          setActiveReqId(topics[nextIdx].requirements[0]?.id || null);
+          handleActiveStepChange(Math.min(4, activeStep + 1));
+        } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          const forward = isAr ? e.key === "ArrowLeft" : e.key === "ArrowRight";
+          const tpIdx = workspace.agenda.findIndex((a) => a.topicId === activeTopicId);
+          const tp = workspace.agenda[tpIdx];
+          if (!tp) return;
+          const rIdx = tp.requirements.findIndex((r) => r.id === activeReqId);
+          if (forward) {
+            if (rIdx < tp.requirements.length - 1) handleSelectReq(tp.requirements[rIdx + 1].id);
+            else if (tpIdx < workspace.agenda.length - 1)
+              navigateToTopic(workspace.agenda[tpIdx + 1].topicId);
+          } else {
+            if (rIdx > 0) handleSelectReq(tp.requirements[rIdx - 1].id);
+            else if (tpIdx > 0) navigateToTopic(workspace.agenda[tpIdx - 1].topicId);
+          }
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    reqModal,
-    topicModal,
-    listsModalOpen,
-    meetingsModalOpen,
+    presentationMode,
     section,
-    activeMeeting,
-    activeTopic,
-    isRtl,
-    togglePresentMode,
+    workspace,
+    expandAll,
+    activeStep,
+    activeTopicId,
+    activeReqId,
+    isAr,
+    handleActiveStepChange,
+    handleSelectReq,
+    navigateToTopic,
   ]);
 
-  // Topic & Requirement CRUD helpers
-  const handleOpenTopic = (topicId: string, reqId?: string) => {
-    setActiveTopicId(topicId);
-    const tp = activeMeeting?.topics.find((item) => item.id === topicId);
-    setActiveReqId(reqId || tp?.requirements[0]?.id || null);
-    setSection("requirements");
-  };
-
-  const handleToggleTopicComplete = (topicId: string) => {
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) =>
-        tp.id === topicId ? { ...tp, completed: !tp.completed } : tp
-      ),
-    }));
-  };
-
-  const handleMoveTopic = (topicId: string, dir: -1 | 1) => {
-    updateActiveMeeting((m) => {
-      const idx = m.topics.findIndex((tp) => tp.id === topicId);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= m.topics.length) return m;
-      const copy = [...m.topics];
-      const [item] = copy.splice(idx, 1);
-      copy.splice(target, 0, item);
-      return { ...m, topics: copy };
+  // Precompute note counts per targetElementId
+  const noteCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    (workspace?.notes || []).forEach((n) => {
+      counts[n.targetElementId] = (counts[n.targetElementId] || 0) + 1;
     });
-  };
+    return counts;
+  }, [workspace?.notes]);
 
-  const handleDeleteTopic = (topicId: string) => {
-    if (!window.confirm(t.confirmDelete)) return;
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.filter((tp) => tp.id !== topicId),
-    }));
-  };
-
-  const handleSaveTopic = (savedTopic: Topic) => {
-    updateActiveMeeting((m) => {
-      const exists = m.topics.some((tp) => tp.id === savedTopic.id);
-      return {
-        ...m,
-        topics: exists
-          ? m.topics.map((tp) => (tp.id === savedTopic.id ? savedTopic : tp))
-          : [...m.topics, savedTopic],
-      };
-    });
-    setTopicModal(null);
-  };
-
-  const handleUpdateRequirement = (
-    topicId: string,
-    reqId: string,
-    patch: Partial<Requirement>
-  ) => {
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) =>
-        tp.id !== topicId
-          ? tp
-          : {
-              ...tp,
-              requirements: tp.requirements.map((r) =>
-                r.id === reqId
-                  ? { ...r, ...patch, updatedAt: new Date().toISOString() }
-                  : r
-              ),
-            }
-      ),
-    }));
-  };
-
-  const handleSaveRequirement = (topicId: string, savedReq: Requirement) => {
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) => {
-        if (tp.id !== topicId) return tp;
-        const exists = tp.requirements.some((r) => r.id === savedReq.id);
-        return {
-          ...tp,
-          requirements: exists
-            ? tp.requirements.map((r) => (r.id === savedReq.id ? savedReq : r))
-            : [...tp.requirements, savedReq],
-        };
-      }),
-    }));
-    setActiveReqId(savedReq.id);
-    setReqModal(null);
-  };
-
-  const handleDuplicateReq = (topicId: string, req: Requirement) => {
-    const copy: Requirement = {
-      ...JSON.parse(JSON.stringify(req)),
-      id: `req-${Date.now()}`,
-      code: `${req.code}-COPY`,
-      title: {
-        en: `${req.title.en} (Copy)`,
-        ar: `${req.title.ar} (نسخة)`,
-      },
-      decision: "pending",
-      updatedAt: new Date().toISOString(),
-    };
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) =>
-        tp.id === topicId
-          ? { ...tp, requirements: [...tp.requirements, copy] }
-          : tp
-      ),
-    }));
-    setActiveReqId(copy.id);
-  };
-
-  const handleDeleteReq = (topicId: string, reqId: string) => {
-    if (!window.confirm(t.confirmDelete)) return;
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) =>
-        tp.id === topicId
-          ? { ...tp, requirements: tp.requirements.filter((r) => r.id !== reqId) }
-          : tp
-      ),
-    }));
-    setActiveReqId(null);
-  };
-
-  const handleMoveReq = (topicId: string, reqId: string, dir: -1 | 1) => {
-    updateActiveMeeting((m) => ({
-      ...m,
-      topics: m.topics.map((tp) => {
-        if (tp.id !== topicId) return tp;
-        const idx = tp.requirements.findIndex((r) => r.id === reqId);
-        const target = idx + dir;
-        if (idx < 0 || target < 0 || target >= tp.requirements.length) return tp;
-        const copy = [...tp.requirements];
-        const [item] = copy.splice(idx, 1);
-        copy.splice(target, 0, item);
-        return { ...tp, requirements: copy };
-      }),
-    }));
-  };
-
-  // Multi-meeting actions
-  const handleCreateBlankMeeting = async () => {
-    const now = new Date().toISOString();
-    const blank: Meeting = {
-      id: `meeting-${Date.now()}`,
-      eyebrow: { en: "MEETING WORKSPACE · TATWEER MEA", ar: "مساحة عمل الاجتماع · تطوير" },
-      title: { en: "New Fazaa Review Meeting", ar: "اجتماع مراجعة فزعة جديد" },
-      subtitle: {
-        en: "Interactive Agenda & Live Decisions",
-        ar: "أجندة تفاعلية وقرارات مباشرة",
-      },
-      clientName: { en: "Fazaa Unified System", ar: "نظام فزعة الموحّد" },
-      meetingDate: now.slice(0, 10),
-      facilitator: "Tatweer Team",
-      overviewSummary: {
-        en: "Add meeting context and objectives here.",
-        ar: "أضف ملخص وأهداف الاجتماع هنا.",
-      },
-      overviewKpis: [],
-      coverageStats: { covered: 0, partlyCovered: 0, notCovered: 0, total: 0 },
-      topics: [
-        {
-          id: `topic-${Date.now()}`,
-          title: { en: "First Topic", ar: "المحور الأول" },
-          subtitle: { en: "Describe the topic scope", ar: "وصف نطاق المحور" },
-          moduleTag: "General",
-          icon: "Layers",
-          accent: "blue",
-          completed: false,
-          requirements: [],
-        },
-      ],
-      nextActions: [],
-      configLists: DEFAULT_CONFIG_LISTS,
-      createdAt: now,
-      updatedAt: now,
-    };
-    setMeetings((prev) => [blank, ...prev]);
-    setActiveMeetingId(blank.id);
-    setActiveTopicId(blank.topics[0].id);
-    setActiveReqId(null);
-    setEditMode(true);
-    setMeetingsModalOpen(false);
-    await fetch("/api/meetings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(blank),
-    }).catch(() => {});
-  };
-
-  const handleCloneMeeting = async (src: Meeting) => {
-    const now = new Date().toISOString();
-    const cloned: Meeting = {
-      ...JSON.parse(JSON.stringify(src)),
-      id: `meeting-${Date.now()}`,
-      title: {
-        en: `${src.title.en} (Copy)`,
-        ar: `${src.title.ar} (نسخة)`,
-      },
-      meetingDate: now.slice(0, 10),
-      createdAt: now,
-      updatedAt: now,
-    };
-    setMeetings((prev) => [cloned, ...prev]);
-    setActiveMeetingId(cloned.id);
-    setMeetingsModalOpen(false);
-    await fetch("/api/meetings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(cloned),
-    }).catch(() => {});
-  };
-
-  const handleDeleteMeeting = async (id: string) => {
-    setMeetings((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      if (next.length > 0 && activeMeetingId === id) {
-        setActiveMeetingId(next[0].id);
+  // Scoped API Mutations (never saves entire meeting blob!)
+  const handleCreateNote = async (payload: {
+    target: NoteTargetContext;
+    content: string;
+    category: NoteCategory;
+    visibility: NoteVisibility;
+  }): Promise<boolean> => {
+    if (!activeMeetingId) return false;
+    setSaveState("saving");
+    try {
+      const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payload.target,
+          content: payload.content,
+          category: payload.category,
+          visibility: payload.visibility,
+        }),
+      });
+      if (!res.ok) {
+        setSaveState("error");
+        return false;
       }
-      return next;
-    });
-    await fetch(`/api/meetings/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }).catch(() => {});
+      const data = await res.json();
+      setWorkspace((prev) =>
+        prev ? { ...prev, notes: [data.note, ...prev.notes] } : prev
+      );
+      setSaveState("saved");
+      return true;
+    } catch {
+      setSaveState("error");
+      return false;
+    }
   };
 
-  const handleExportJson = (m: Meeting) => {
-    const blob = new Blob([JSON.stringify(m, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${m.id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleUpdateNote = async (
+    noteId: string,
+    patch: Partial<Pick<ContextualNote, "content" | "category" | "visibility" | "resolved">>
+  ): Promise<boolean> => {
+    if (!activeMeetingId) return false;
+    setSaveState("saving");
+    try {
+      const res = await fetch(
+        `/api/meetings/${encodeURIComponent(activeMeetingId)}/notes/${encodeURIComponent(noteId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        }
+      );
+      if (!res.ok) {
+        setSaveState("error");
+        return false;
+      }
+      const data = await res.json();
+      setWorkspace((prev) =>
+        prev
+          ? { ...prev, notes: prev.notes.map((n) => (n.id === noteId ? data.note : n)) }
+          : prev
+      );
+      setSaveState("saved");
+      return true;
+    } catch {
+      setSaveState("error");
+      return false;
+    }
   };
 
-  const handleImportJson = async (imported: Meeting) => {
-    setMeetings((prev) => {
-      const exists = prev.some((m) => m.id === imported.id);
-      return exists
-        ? prev.map((m) => (m.id === imported.id ? imported : m))
-        : [imported, ...prev];
+  const handleDeleteNote = async (noteId: string): Promise<boolean> => {
+    if (!activeMeetingId) return false;
+    setSaveState("saving");
+    try {
+      const res = await fetch(
+        `/api/meetings/${encodeURIComponent(activeMeetingId)}/notes/${encodeURIComponent(noteId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) {
+        setSaveState("error");
+        return false;
+      }
+      setWorkspace((prev) =>
+        prev ? { ...prev, notes: prev.notes.filter((n) => n.id !== noteId) } : prev
+      );
+      setSaveState("saved");
+      return true;
+    } catch {
+      setSaveState("error");
+      return false;
+    }
+  };
+
+  const handleUpdateDecision = async (
+    req: ResolvedRequirement,
+    patch: {
+      discussionStatus?: DiscussionStatus;
+      decision?: DecisionStatus;
+      targetPhase?: string;
+      decisionOwner?: string;
+      supportingNotes?: string;
+    }
+  ) => {
+    if (!activeMeetingId) return;
+    setSaveState("saving");
+    try {
+      const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/decisions`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requirementId: req.id,
+          requirementCode: req.code,
+          requirementTitle: req.title,
+          topicId: req.topicId,
+          ...patch,
+        }),
+      });
+      if (!res.ok) {
+        setSaveState("error");
+        return;
+      }
+      await loadWorkspace(activeMeetingId, true);
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    }
+  };
+
+  const handleToggleTopicComplete = async (topic: ResolvedAgendaTopic) => {
+    if (!activeMeetingId) return;
+    setSaveState("saving");
+    const nextCompleted = !topic.completed;
+    const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/agenda`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agendaItemId: topic.agendaItemId,
+        completed: nextCompleted,
+        discussionStatus: nextCompleted ? "discussed" : "in_progress",
+      }),
     });
-    setActiveMeetingId(imported.id);
-    setActiveTopicId(imported.topics[0]?.id || "");
-    setMeetingsModalOpen(false);
-    await fetch("/api/meetings", {
+    if (res.ok) {
+      await loadWorkspace(activeMeetingId, true);
+      setSaveState("saved");
+    } else {
+      setSaveState("error");
+    }
+  };
+
+  const handleSaveAction = async (action: Partial<NextAction>) => {
+    if (!activeMeetingId) return;
+    setSaveState("saving");
+    const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/actions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(imported),
-    }).catch(() => {});
+      body: JSON.stringify(action),
+    });
+    if (res.ok) {
+      await loadWorkspace(activeMeetingId, true);
+      setSaveState("saved");
+      showToast(isAr ? "تم حفظ مهمة المتابعة" : "Action item saved");
+    } else {
+      setSaveState("error");
+    }
   };
 
-  const handleResetSeed = async () => {
-    if (!window.confirm(t.confirmDelete)) return;
-    const fresh = createDefaultSeedMeeting();
-    setMeetings((prev) => {
-      const exists = prev.some((m) => m.id === fresh.id);
-      return exists ? prev.map((m) => (m.id === fresh.id ? fresh : m)) : [fresh, ...prev];
+  const handleDeleteAction = async (actionId: string) => {
+    if (!activeMeetingId) return;
+    await fetch(
+      `/api/meetings/${encodeURIComponent(activeMeetingId)}/actions?actionId=${encodeURIComponent(actionId)}`,
+      { method: "DELETE" }
+    );
+    await loadWorkspace(activeMeetingId, true);
+  };
+
+  const handleConvertNoteToAction = async (note: ContextualNote) => {
+    await handleSaveAction({
+      title: { en: note.content.slice(0, 120), ar: note.content.slice(0, 120) },
+      description: {
+        en: `From ${note.authorName}'s note (${note.contextTrail.en})`,
+        ar: `من ملاحظة ${note.authorName} (${note.contextTrail.ar})`,
+      },
+      owner: note.authorName,
+      priority: note.category === "concern" ? "high" : "medium",
+      status: "open",
+      relatedReqId: note.requirementId,
+      relatedNoteId: note.id,
     });
-    setActiveMeetingId(fresh.id);
-    setActiveTopicId(fresh.topics[0]?.id || "");
-    setActiveReqId(fresh.topics[0]?.requirements[0]?.id || null);
-    setMeetingsModalOpen(false);
-    await fetch("/api/meetings", {
+  };
+
+  const handleConvertDecisionToAction = async (req: ResolvedRequirement) => {
+    await handleSaveAction({
+      title: {
+        en: `Follow up ${req.code}: ${req.title.en}`,
+        ar: `متابعة ${req.code}: ${req.title.ar}`,
+      },
+      description: {
+        en: req.supportingNotes || `Official decision: ${req.decision}`,
+        ar: req.supportingNotes || `القرار الرسمي: ${req.decision}`,
+      },
+      owner: req.decisionOwner || user?.fullName || "Joint",
+      priority: "high",
+      status: "open",
+      relatedReqId: req.id,
+      relatedReqCode: req.code,
+    });
+  };
+
+  // EPIC 04 TASK 04.03: Clickable Deep Linking from any Note!
+  const handleDeepLinkNote = (note: ContextualNote) => {
+    if (!workspace) return;
+    if (!workspace.canControlPresentation) setFollowPresenter(false);
+
+    const step = targetTypeToStep(note.targetElementType);
+    if (note.topicId && workspace.agenda.some((a) => a.topicId === note.topicId)) {
+      setActiveTopicId(note.topicId);
+      if (note.requirementId) setActiveReqId(note.requirementId);
+      setActiveStep(step);
+      setSection(note.targetElementType === "agenda_item" ? "agenda" : "requirements");
+    } else {
+      setSection("agenda");
+    }
+
+    // Update shareable URL deep link cleanly
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("meeting", activeMeetingId);
+      if (note.topicId) url.searchParams.set("topic", note.topicId);
+      if (note.requirementId) url.searchParams.set("req", note.requirementId);
+      url.searchParams.set("step", String(step));
+      url.searchParams.set("el", note.targetElementId);
+      url.searchParams.set("note", note.id);
+      window.history.replaceState({}, "", url.toString());
+    }
+
+    setHighlightedElementId(note.targetElementId);
+    setHighlightedNoteId(note.id);
+    setDrawerTarget({
+      moduleId: note.moduleId,
+      topicId: note.topicId,
+      requirementId: note.requirementId,
+      targetElementType: note.targetElementType,
+      targetElementId: note.targetElementId,
+      targetElementTitle: note.targetElementTitle,
+      contextTrail: note.contextTrail,
+      contentVersion: note.contentVersion,
+    });
+    setDrawerOpen(true);
+
+    setTimeout(() => {
+      document
+        .getElementById(`el-${note.targetElementId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 220);
+    setTimeout(() => setHighlightedElementId(null), 4500);
+  };
+
+  const handleDuplicateMeeting = async () => {
+    if (!activeMeetingId) return;
+    const res = await fetch(
+      `/api/meetings/${encodeURIComponent(activeMeetingId)}/duplicate`,
+      { method: "POST" }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      await loadMeetings(data.meeting.id);
+      showToast(isAr ? "تم إنشاء نسخة جديدة من الاجتماع" : "Meeting duplicated as new Draft!");
+    }
+  };
+
+  const handleCreateNewMeeting = async (payload: {
+    titleEn: string;
+    titleAr: string;
+    objectiveEn: string;
+    meetingDate: string;
+  }) => {
+    const res = await fetch("/api/meetings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reset-seed" }),
-    }).catch(() => {});
+      body: JSON.stringify({
+        meeting: {
+          title: { en: payload.titleEn, ar: payload.titleAr },
+          objective: { en: payload.objectiveEn, ar: payload.objectiveEn },
+          meetingDate: payload.meetingDate,
+          status: "draft",
+        },
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      await loadMeetings(data.meeting.id);
+      setSection("builder");
+      showToast(isAr ? "تم إنشاء الاجتماع الجديد" : "New meeting created!");
+    }
   };
 
-  // Progress calculations
-  const totalTopics = activeMeeting?.topics.length || 0;
-  const completedTopics =
-    activeMeeting?.topics.filter((tp) => tp.completed).length || 0;
-  const progressPct = totalTopics
-    ? Math.round((completedTopics / totalTopics) * 100)
+  const handleUpdateMeetingStatus = async (status: MeetingStatus) => {
+    if (!activeMeetingId) return;
+    const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      await loadWorkspace(activeMeetingId, true);
+      await loadMeetings(activeMeetingId);
+      showToast(
+        isAr
+          ? `تم تحديث حالة الاجتماع إلى ${MEETING_STATUS_META[status].ar}`
+          : `Meeting status updated to ${MEETING_STATUS_META[status].en}`
+      );
+    }
+  };
+
+  const handleSignOut = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    setWorkspace(null);
+    setMeetings([]);
+  };
+
+  // Auth loading state
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#071936] text-white flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-[#00A8E8]" />
+      </div>
+    );
+  }
+
+  // Require authenticated user (EPIC 02)
+  if (!user) {
+    return (
+      <AuthGate
+        lang={lang}
+        onToggleLang={() => setLang((l) => (l === "en" ? "ar" : "en"))}
+        onAuthenticated={(u, joinedId) => {
+          setUser(u);
+          if (joinedId) setActiveMeetingId(joinedId);
+        }}
+      />
+    );
+  }
+
+  const currentTopicIndex = workspace
+    ? Math.max(
+        0,
+        workspace.agenda.findIndex((a) => a.topicId === activeTopicId)
+      )
     : 0;
-  const totalReqs =
-    activeMeeting?.topics.reduce((acc, tp) => acc + tp.requirements.length, 0) || 0;
-  const nextReqCode = `REQ-${String(totalReqs + 1).padStart(2, "0")}`;
+  const currentTopic = workspace?.agenda[currentTopicIndex];
+  const isHostOrAdmin = user.role === "admin" || user.role === "presenter";
+  const onlineCount = (workspace?.participants || []).filter(
+    (p) => p.attendanceStatus === "online"
+  ).length;
+  const completedTopics = (workspace?.agenda || []).filter((a) => a.completed).length;
 
-  const navItems: {
+  const navItems: Array<{
     id: WorkspaceSection;
     label: string;
     icon: React.ReactNode;
-  }[] = [
+    badge?: number;
+    hostOnly?: boolean;
+  }> = [
     { id: "overview", label: t.nav.overview, icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: "agenda", label: t.nav.agenda, icon: <ListOrdered className="w-4 h-4" /> },
-    { id: "requirements", label: t.nav.requirements, icon: <FileSpreadsheet className="w-4 h-4" /> },
+    {
+      id: "agenda",
+      label: t.nav.agenda,
+      icon: <ListChecks className="w-4 h-4" />,
+      badge: workspace?.agenda.length,
+    },
+    { id: "requirements", label: t.nav.requirements, icon: <BookOpen className="w-4 h-4" /> },
     { id: "workflows", label: t.nav.workflows, icon: <GitBranch className="w-4 h-4" /> },
-    { id: "decisions", label: t.nav.decisions, icon: <CheckSquare className="w-4 h-4" /> },
+    {
+      id: "notes",
+      label: t.nav.notes,
+      icon: <MessageSquareText className="w-4 h-4" />,
+      badge: workspace?.notes.length,
+    },
+    { id: "decisions", label: t.nav.decisions, icon: <ClipboardCheck className="w-4 h-4" /> },
     { id: "summary", label: t.nav.summary, icon: <FileCheck2 className="w-4 h-4" /> },
+    // Strictly hidden from Participants & Presenter Mode! (EPIC 02 & 09)
+    {
+      id: "builder",
+      label: t.nav.builder,
+      icon: <SlidersHorizontal className="w-4 h-4" />,
+      hostOnly: true,
+    },
+    {
+      id: "library",
+      label: t.nav.library,
+      icon: <Database className="w-4 h-4" />,
+      hostOnly: true,
+    },
   ];
 
-  return (
-    <div className="min-h-screen flex flex-col tatweer-lattice">
-      {/* Top Tatweer Executive Header */}
-      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#05132E] via-[#061838] to-[#0A2351] border-b-[2.5px] border-[#C99A2E] text-white shadow-md no-print">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Tatweer + Fazaa Brand */}
-          <div className="flex items-center gap-3.5">
-            <TatweerLogo compact={presentMode} />
-            <div className="hidden sm:block h-7 w-[1.5px] bg-gradient-to-b from-transparent via-[#E5B94B] to-transparent" />
-            <div className="hidden sm:block">
-              <div className="text-[11px] font-extrabold tracking-[0.12em] text-[#7DD3FC] uppercase">
-                {t.brandSubtitle}
-              </div>
-              <div className="text-xs text-slate-200 font-semibold max-w-[240px] truncate">
-                {pickText(activeMeeting?.title, lang)}
-              </div>
-            </div>
-          </div>
+  const visibleNavItems = navItems.filter((item) => {
+    if (presentationMode && item.hostOnly) return false;
+    if (item.hostOnly && !isHostOrAdmin) return false;
+    return true;
+  });
 
-          {/* Right: Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Storage Status Pill */}
-            <div
-              className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
-                storageHealth.mode === "mongodb"
-                  ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
-                  : "bg-sky-500/15 border-sky-400/35 text-sky-200"
-              }`}
-              title={storageHealth.dbName}
-            >
-              <Database className="w-3 h-3" />
-              <span>
-                {storageHealth.mode === "mongodb" ? t.mongoConnected : t.localMode}
-              </span>
-            </div>
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-[#061838] text-white">
+      {/* Brand */}
+      <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2">
+        <TatweerLogo />
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg bg-white/10 hover:bg-white/20"
+          aria-label="Close navigation"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-            {/* Save State Indicator */}
-            {saveState !== "idle" && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 px-1.5">
-                {saveState === "saving" && (
-                  <>
-                    <Loader2 className="w-3 h-3 animate-spin text-[#009CE6]" />
-                    {t.saving}
-                  </>
-                )}
-                {saveState === "saved" && (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    {t.saved}
-                  </>
-                )}
-                {saveState === "error" && (
-                  <>
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
-                    {t.saveError}
-                  </>
-                )}
-              </span>
-            )}
+      {/* Authorized Meeting Switcher */}
+      {meetings.length > 0 && !presentationMode && (
+        <div className="px-4 py-3 border-b border-white/10">
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-200/70 mb-1">
+            {t.meetings} ({meetings.length})
+          </label>
+          <select
+            value={activeMeetingId}
+            onChange={(e) => setActiveMeetingId(e.target.value)}
+            className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-white focus:outline-none"
+          >
+            {meetings.map((m) => (
+              <option key={m.id} value={m.id} className="text-slate-900">
+                {pickText(m.title, lang)} ({MEETING_STATUS_META[m.status][lang]})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
-            {/* Meetings Switcher */}
-            {!presentMode && (
-              <button
-                type="button"
-                onClick={() => setMeetingsModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-1.5 text-xs font-bold transition"
-              >
-                <FolderKanban className="w-3.5 h-3.5 text-[#E5B94B]" />
-                <span className="hidden sm:inline">{t.meetings}</span>
-              </button>
-            )}
-
-            {/* Dynamic Lists Config */}
-            {!presentMode && editMode && (
-              <button
-                type="button"
-                onClick={() => setListsModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-1.5 text-xs font-bold transition"
-              >
-                <Sliders className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                <span className="hidden sm:inline">{t.settingsLists}</span>
-              </button>
-            )}
-
-            {/* Edit / Meeting Mode Switch */}
-            {!presentMode && (
-              <button
-                type="button"
-                onClick={() => setEditMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border transition ${
-                  editMode
-                    ? "bg-[#E5B94B] text-[#061838] border-[#E5B94B]"
-                    : "bg-white/10 hover:bg-white/15 text-white border-white/15"
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{editMode ? t.editMode : t.meetingMode}</span>
-              </button>
-            )}
-
-            {/* Language Switcher AR / EN */}
+      {/* Main Nav Links */}
+      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+        {visibleNavItems.map((item) => {
+          const active = section === item.id;
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={() => setLang((l) => (l === "en" ? "ar" : "en"))}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-1.5 text-xs font-extrabold transition"
-            >
-              <Languages className="w-3.5 h-3.5 text-[#7DD3FC]" />
-              <span>{lang === "en" ? "العربية" : "EN"}</span>
-            </button>
-
-            {/* Presentation Fullscreen Toggle */}
-            <button
-              type="button"
-              onClick={togglePresentMode}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                presentMode
-                  ? "bg-rose-600 hover:bg-rose-700 text-white"
-                  : "bg-[#0046B8] hover:bg-[#0052CC] text-white"
+              onClick={() => {
+                setSection(item.id);
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
+                active
+                  ? "bg-[#1B6CD6] text-white shadow-sm"
+                  : "text-blue-100/80 hover:bg-white/10 hover:text-white"
               }`}
             >
-              {presentMode ? (
-                <>
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span>{t.exitPresent}</span>
-                </>
-              ) : (
-                <>
-                  <Presentation className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.presentMode}</span>
-                  <Maximize2 className="w-3 h-3 opacity-75 hidden sm:inline" />
-                </>
+              <span className="flex items-center gap-2.5 min-w-0">
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </span>
+              {typeof item.badge === "number" && (
+                <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                  {item.badge}
+                </span>
               )}
             </button>
-          </div>
-        </div>
+          );
+        })}
 
-        {/* 6-Section Sub Navigation Bar */}
-        <div className="bg-[#081D46]/95 border-t border-white/10">
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-1.5">
-            {navItems.map((item) => {
-              const isActive = section === item.id;
+        {/* Active Meeting Agenda Quick Jump */}
+        {workspace && workspace.agenda.length > 0 && (
+          <div className="pt-4 mt-3 border-t border-white/10 space-y-1">
+            <div className="px-3 pb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-200/70">
+              <span>{t.meetingProgress}</span>
+              <span className="text-[#E5B94B]">
+                {completedTopics}/{workspace.agenda.length}
+              </span>
+            </div>
+            {workspace.agenda.map((tp, idx) => {
+              const isCurrent = section === "requirements" && tp.topicId === activeTopicId;
               return (
                 <button
-                  key={item.id}
+                  key={tp.agendaItemId}
                   type="button"
-                  onClick={() => setSection(item.id)}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition ${
-                    isActive
-                      ? "bg-white text-[#061838] shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
+                  onClick={() => navigateToTopic(tp.topicId)}
+                  className={`w-full text-start px-3 py-2 rounded-xl text-[11px] flex items-center justify-between gap-2 transition ${
+                    isCurrent
+                      ? "bg-white/15 text-white font-bold"
+                      : "text-blue-100/75 hover:bg-white/10"
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.label}</span>
+                  <span className="truncate">
+                    {idx + 1}. {pickText(tp.title, lang)}
+                  </span>
+                  {tp.completed && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                 </button>
               );
             })}
           </div>
+        )}
+      </nav>
+
+      {/* Authenticated User Footer */}
+      <div className="p-3.5 border-t border-white/10 bg-black/15 space-y-2.5">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+            style={{ backgroundColor: user.avatarColor }}
+          >
+            {user.initials}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-white truncate">{user.fullName}</div>
+            <span
+              className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full border ${ROLE_META[user.role].badgeClass}`}
+            >
+              {ROLE_META[user.role][lang]}
+            </span>
+          </div>
         </div>
-      </header>
-
-      {/* Main Content Shell */}
-      <div className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6">
-        <div
-          className={`grid gap-6 items-start ${
-            presentMode
-              ? "grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]"
-              : "grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)]"
-          }`}
-        >
-          {/* Left/Start Sidebar: Meeting Progress + Dynamic Topics Map */}
-          <aside className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-card lg:sticky lg:top-[122px] space-y-5 no-print">
-            {/* Progress Ring Card */}
-            <div className="rounded-2xl bg-gradient-to-br from-[#061838] to-[#0B2559] p-4 text-white flex items-center gap-4">
-              <div
-                className="h-16 w-16 shrink-0 rounded-full grid place-items-center relative"
-                style={{
-                  background: `conic-gradient(#009CE6 ${progressPct}%, rgba(255,255,255,0.16) 0)`,
-                }}
-              >
-                <div className="h-12 w-12 rounded-full bg-[#081D46] grid place-items-center">
-                  <span className="text-sm font-extrabold tabular-nums">
-                    {progressPct}%
-                  </span>
-                </div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                  {t.meetingProgress}
-                </div>
-                <div className="text-lg font-extrabold tabular-nums">
-                  {completedTopics} / {totalTopics} {t.topicsCount}
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  {totalReqs} {t.requirementsCount}
-                </div>
-              </div>
-            </div>
-
-            {/* Topics List */}
-            <div>
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                  {t.nav.agenda}
-                </span>
-                {editMode && (
-                  <button
-                    type="button"
-                    onClick={() => setTopicModal({ editing: null })}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0046B8] hover:underline"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    {t.addTopic}
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                {activeMeeting?.topics.map((tp, idx) => {
-                  const isSelected =
-                    section === "requirements" && activeTopic?.id === tp.id;
-                  const decided = tp.requirements.filter(
-                    (r) => r.decision !== "pending"
-                  ).length;
-                  return (
-                    <button
-                      key={tp.id}
-                      type="button"
-                      onClick={() => handleOpenTopic(tp.id)}
-                      className={`w-full text-start rounded-xl px-3 py-2.5 flex items-center gap-2.5 transition-all border ${
-                        isSelected
-                          ? "bg-[#EAF3FF] border-[#0046B8]/30 shadow-sm"
-                          : "bg-white border-transparent hover:bg-slate-50"
-                      }`}
-                    >
-                      <span
-                        className={`h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-xs font-extrabold ${
-                          tp.completed
-                            ? "bg-emerald-100 text-emerald-700"
-                            : isSelected
-                            ? "bg-[#0046B8] text-white"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {tp.completed ? (
-                          <CheckCircle2 className="w-4 h-4" />
-                        ) : (
-                          renderTopicIcon(tp.icon, "w-4 h-4")
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-[#061838] truncate">
-                          {String(idx + 1).padStart(2, "0")} · {pickText(tp.title, lang)}
-                        </div>
-                        <div className="text-[10px] text-slate-500 flex items-center justify-between mt-0.5">
-                          <span className="truncate">{tp.moduleTag}</span>
-                          <span className="tabular-nums font-semibold">
-                            {decided}/{tp.requirements.length}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 text-[10.5px] text-slate-400 leading-relaxed">
-              {t.keyboardHint}
-            </div>
-          </aside>
-
-          {/* Main Active View */}
-          <main className="min-w-0">
-            {activeMeeting && section === "overview" && (
-              <OverviewSection
-                meeting={activeMeeting}
-                lang={lang}
-                editMode={editMode}
-                onStartAgenda={() => setSection("agenda")}
-                onUpdateMeeting={updateActiveMeeting}
-              />
-            )}
-
-            {activeMeeting && section === "agenda" && (
-              <AgendaSection
-                meeting={activeMeeting}
-                lang={lang}
-                editMode={editMode}
-                onOpenTopic={(id) => handleOpenTopic(id)}
-                onAddTopic={() => setTopicModal({ editing: null })}
-                onEditTopic={(tp) => setTopicModal({ editing: tp })}
-                onDeleteTopic={handleDeleteTopic}
-                onMoveTopic={handleMoveTopic}
-                onToggleTopicComplete={handleToggleTopicComplete}
-              />
-            )}
-
-            {activeMeeting && section === "requirements" && activeTopic && (
-              <TopicWorkspace
-                meeting={activeMeeting}
-                topic={activeTopic}
-                activeReqId={activeReqId}
-                lang={lang}
-                editMode={editMode}
-                presentMode={presentMode}
-                onSelectReq={(id) => setActiveReqId(id)}
-                onNextTopic={() => {
-                  const idx = activeMeeting.topics.findIndex(
-                    (tp) => tp.id === activeTopic.id
-                  );
-                  if (idx < activeMeeting.topics.length - 1) {
-                    const nextTp = activeMeeting.topics[idx + 1];
-                    setActiveTopicId(nextTp.id);
-                    setActiveReqId(nextTp.requirements[0]?.id || null);
-                  } else {
-                    setSection("summary");
-                  }
-                }}
-                onToggleTopicComplete={handleToggleTopicComplete}
-                onUpdateRequirement={handleUpdateRequirement}
-                onOpenAddReq={(topicId) => setReqModal({ topicId, editing: null })}
-                onOpenEditReq={(topicId, req) =>
-                  setReqModal({ topicId, editing: req })
-                }
-                onDuplicateReq={handleDuplicateReq}
-                onDeleteReq={handleDeleteReq}
-                onMoveReq={handleMoveReq}
-              />
-            )}
-
-            {activeMeeting && section === "workflows" && (
-              <ProcessLabSection
-                meeting={activeMeeting}
-                lang={lang}
-                editMode={editMode}
-                onUpdateRequirement={handleUpdateRequirement}
-              />
-            )}
-
-            {activeMeeting && section === "decisions" && (
-              <DecisionsBoard
-                meeting={activeMeeting}
-                lang={lang}
-                onUpdateRequirement={handleUpdateRequirement}
-                onJumpToRequirement={(topicId, reqId) =>
-                  handleOpenTopic(topicId, reqId)
-                }
-              />
-            )}
-
-            {activeMeeting && section === "summary" && (
-              <MeetingSummarySection
-                meeting={activeMeeting}
-                lang={lang}
-                editMode={editMode}
-                onUpdateMeeting={updateActiveMeeting}
-              />
-            )}
-          </main>
+        <div className="flex items-center justify-between gap-2 text-[10px] text-blue-200/70">
+          <span>
+            {health?.mode === "mongodb" ? t.mongoConnected : t.localMode}
+          </span>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1 text-rose-300 hover:text-rose-200 font-semibold"
+          >
+            <LogOut className="w-3 h-3" />
+            {t.signOut}
+          </button>
         </div>
       </div>
+    </div>
+  );
 
-      {/* Footer */}
-      <footer className="bg-[#061838] text-slate-300 text-[11px] py-3 px-6 mt-8 no-print">
-        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>© 2026 Tatweer MEA · Fazaa Unified Digital Ecosystem</span>
-          <span className="text-[#E5B94B] font-semibold">
-            {lang === "ar"
-              ? "جميع التصورات المقترحة تخضع لاعتماد العميل النهائي"
-              : "All Proposed Implementations are Proposals pending client sign-off"}
-          </span>
+  return (
+    <div dir={isAr ? "rtl" : "ltr"} className="min-h-screen bg-[#F3F6FB] text-slate-900 flex">
+      {/* Desktop Sidebar (hidden in Presenter Mode) */}
+      {!presentationMode && (
+        <aside className="no-print hidden lg:block w-72 shrink-0 sticky top-0 h-screen">
+          {renderSidebarContent()}
+        </aside>
+      )}
+
+      {/* Mobile Collapsible Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 lg:hidden bg-slate-950/50 flex"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-72 max-w-[85vw] h-full shadow-2xl"
+          >
+            {renderSidebarContent()}
+          </div>
         </div>
-      </footer>
-
-      {/* Modals */}
-      {reqModal && activeMeeting && (
-        <RequirementEditorModal
-          initial={reqModal.editing}
-          nextCode={nextReqCode}
-          configLists={activeMeeting.configLists}
-          lang={lang}
-          onSave={(r) => handleSaveRequirement(reqModal.topicId, r)}
-          onClose={() => setReqModal(null)}
-        />
       )}
 
-      {topicModal && (
-        <TopicEditorModal
-          initial={topicModal.editing}
-          lang={lang}
-          onSave={handleSaveTopic}
-          onClose={() => setTopicModal(null)}
-        />
-      )}
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Utility & Live Sync Header */}
+        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {!presentationMode && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
+                aria-label="Open menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-extrabold text-[#0A2558] truncate">
+                {workspace ? pickText(workspace.meeting.title, lang) : "Fazaa Meeting Workspace"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                <span
+                  className={`inline-flex items-center gap-1 font-semibold ${
+                    connectionOk ? "text-emerald-700" : "text-rose-600"
+                  }`}
+                >
+                  {connectionOk ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                  {connectionOk ? t.online : t.offline}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Users className="w-3 h-3 text-[#1B6CD6]" />
+                  {onlineCount} {isAr ? "متصل" : "online"}
+                </span>
+                {saveState === "saving" && (
+                  <span className="text-blue-600 font-semibold">{t.saving}</span>
+                )}
+                {saveState === "saved" && (
+                  <span className="text-emerald-600 font-semibold">✓ {t.saved}</span>
+                )}
+              </div>
+            </div>
+          </div>
 
-      {listsModalOpen && activeMeeting && (
-        <SettingsListsModal
-          lists={activeMeeting.configLists}
-          lang={lang}
-          onSave={(lists) =>
-            updateActiveMeeting((m) => ({ ...m, configLists: lists }))
-          }
-          onClose={() => setListsModalOpen(false)}
-        />
-      )}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {/* Follow Presenter vs Independent View Controls for Participants */}
+            {workspace && !workspace.canControlPresentation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    followPresenter ? setFollowPresenter(false) : handleReturnToLive()
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                    followPresenter
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-amber-50 text-amber-900 border-amber-300"
+                  }`}
+                >
+                  {followPresenter ? (
+                    <Radio className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5 text-amber-600" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {followPresenter ? t.followPresenter : t.independentView}
+                  </span>
+                </button>
 
-      {meetingsModalOpen && (
-        <MeetingsManagerModal
-          meetings={meetings}
-          activeMeetingId={activeMeetingId}
+                {(!followPresenter || presenterMovedWhileDrafting) && (
+                  <button
+                    type="button"
+                    onClick={handleReturnToLive}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B6CD6] hover:bg-[#0F3E8C] text-white text-xs font-bold shadow-sm"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>{t.returnToLive}</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {/* Presenter Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !presentationMode;
+                setPresentationMode(next);
+                if (next) {
+                  setSection("requirements");
+                } else if (document.fullscreenElement) {
+                  document.exitFullscreen().catch(() => {});
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                presentationMode
+                  ? "bg-[#0A2558] text-white border-[#0A2558]"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Presentation className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {presentationMode ? t.exitPresent : t.presentMode}
+              </span>
+            </button>
+
+            {presentationMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                  } else {
+                    document.exitFullscreen().catch(() => {});
+                  }
+                }}
+                className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                title="Toggle Fullscreen"
+              >
+                {typeof document !== "undefined" && document.fullscreenElement ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
+            {/* Bilingual EN / AR Toggle */}
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === "en" ? "ar" : "en"))}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0A2558]"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#1B6CD6]" />
+              <span>{isAr ? "EN" : "عربي"}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Presenter Mode Compact Agenda Strip */}
+        {presentationMode && workspace && (
+          <div className="no-print bg-[#071936] text-white px-4 py-2 flex items-center justify-between gap-3 overflow-x-auto">
+            <div className="flex items-center gap-2 shrink-0">
+              {workspace.agenda.map((tp, idx) => (
+                <button
+                  key={tp.agendaItemId}
+                  type="button"
+                  onClick={() => navigateToTopic(tp.topicId)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition whitespace-nowrap ${
+                    tp.topicId === activeTopicId
+                      ? "bg-[#E5B94B] text-[#071936] font-bold"
+                      : "bg-white/10 text-blue-100 hover:bg-white/20"
+                  }`}
+                >
+                  {idx + 1}. {pickText(tp.title, lang)}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-blue-200/80 whitespace-nowrap shrink-0">
+              {completedTopics}/{workspace.agenda.length} {t.topicsCount}
+            </span>
+          </div>
+        )}
+
+        {/* Historical Read-Only Banner */}
+        {workspace?.isReadOnly && (
+          <div className="no-print bg-indigo-50 border-b border-indigo-200 px-4 py-2 text-xs font-semibold text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5" />
+              {t.readOnlyBanner}
+            </span>
+            {isHostOrAdmin && (
+              <button
+                type="button"
+                onClick={handleDuplicateMeeting}
+                className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold"
+              >
+                {isAr ? "نسخ كاجتماع جديد" : "Duplicate Meeting"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Toast Notification */}
+        {toastMsg && (
+          <div className="no-print fixed bottom-4 end-4 z-50 px-4 py-2.5 rounded-xl bg-[#0A2558] text-white text-xs font-semibold shadow-xl">
+            {toastMsg}
+          </div>
+        )}
+
+        {/* Main Workspace Body */}
+        <main
+          className={`flex-1 w-full mx-auto tatweer-lattice ${
+            presentationMode ? "max-w-6xl p-4 sm:p-8" : "max-w-7xl p-3 sm:p-6"
+          }`}
+        >
+          {loadingWorkspace || !workspace ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+              {loadingWorkspace ? (
+                <div className="inline-flex items-center gap-2 text-sm text-slate-600">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#1B6CD6]" />
+                  <span>{isAr ? "جاري تحميل الاجتماع..." : "Loading meeting workspace..."}</span>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-slate-700">
+                    {isAr
+                      ? "لا توجد اجتماعات مصرح بها لحسابك حالياً. استخدم رابط دعوة اجتماع للانضمام."
+                      : "No authorized meetings found for your account yet. Open a meeting invite link to join."}
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {section === "overview" && (
+                <OverviewSection
+                  meeting={workspace.meeting}
+                  agenda={workspace.agenda}
+                  participants={workspace.participants}
+                  notes={workspace.notes}
+                  lang={lang}
+                  onStartAgenda={() => {
+                    if (workspace.agenda[0]) {
+                      navigateToTopic(workspace.agenda[0].topicId);
+                    } else {
+                      setSection("agenda");
+                    }
+                  }}
+                  onOpenTopic={(tid) => navigateToTopic(tid)}
+                />
+              )}
+
+              {section === "agenda" && (
+                <AgendaSection
+                  agenda={workspace.agenda}
+                  activeTopicId={activeTopicId}
+                  lang={lang}
+                  noteCounts={noteCounts}
+                  onOpenTopic={(tid) => navigateToTopic(tid)}
+                  onOpenNote={(target) => {
+                    setDrawerTarget(target);
+                    setHighlightedNoteId(null);
+                    setDrawerOpen(true);
+                  }}
+                />
+              )}
+
+              {section === "requirements" && currentTopic && (
+                <TopicWorkspace
+                  topic={currentTopic}
+                  topicIndex={currentTopicIndex}
+                  totalTopics={workspace.agenda.length}
+                  selectedReqId={activeReqId}
+                  onSelectReq={handleSelectReq}
+                  activeStep={activeStep}
+                  onActiveStepChange={handleActiveStepChange}
+                  expandAll={expandAll}
+                  onExpandAllChange={(val) => {
+                    setExpandAll(val);
+                    if (workspace.canControlPresentation) {
+                      pushPresentationState({ expandAll: val });
+                    }
+                  }}
+                  activeWorkflowStep={activeWorkflowStep}
+                  onWorkflowStepChange={(idx) => {
+                    setActiveWorkflowStep(idx);
+                    if (workspace.canControlPresentation) {
+                      pushPresentationState({ activeWorkflowStep: idx });
+                    }
+                  }}
+                  lang={lang}
+                  presentationMode={presentationMode}
+                  canManageMeeting={workspace.canManageMeeting}
+                  isReadOnly={workspace.isReadOnly}
+                  configLists={workspace.meeting.configLists}
+                  noteCounts={noteCounts}
+                  highlightedElementId={highlightedElementId}
+                  onOpenNote={(target) => {
+                    setDrawerTarget(target);
+                    setHighlightedNoteId(null);
+                    setDrawerOpen(true);
+                  }}
+                  onUpdateDecision={handleUpdateDecision}
+                  onToggleTopicComplete={handleToggleTopicComplete}
+                  onNextTopic={() => {
+                    if (currentTopicIndex < workspace.agenda.length - 1) {
+                      navigateToTopic(workspace.agenda[currentTopicIndex + 1].topicId);
+                    }
+                  }}
+                  onPrevTopic={() => {
+                    if (currentTopicIndex > 0) {
+                      navigateToTopic(workspace.agenda[currentTopicIndex - 1].topicId);
+                    }
+                  }}
+                  onConvertDecisionToAction={handleConvertDecisionToAction}
+                />
+              )}
+
+              {section === "workflows" && (
+                <ProcessLabSection
+                  agenda={workspace.agenda}
+                  lang={lang}
+                  noteCounts={noteCounts}
+                  highlightedElementId={highlightedElementId}
+                  onOpenNote={(target) => {
+                    setDrawerTarget(target);
+                    setHighlightedNoteId(null);
+                    setDrawerOpen(true);
+                  }}
+                  onJumpToRequirement={(tid, rid) => navigateToTopic(tid, rid, 2)}
+                />
+              )}
+
+              {section === "notes" && (
+                <NotesHubSection
+                  meeting={workspace.meeting}
+                  agenda={workspace.agenda}
+                  notes={workspace.notes}
+                  actions={workspace.actions}
+                  currentUser={user}
+                  canManageMeeting={workspace.canManageMeeting}
+                  lang={lang}
+                  onDeepLinkNote={handleDeepLinkNote}
+                  onToggleResolved={async (note) => {
+                    await handleUpdateNote(note.id, { resolved: !note.resolved });
+                  }}
+                  onConvertToAction={handleConvertNoteToAction}
+                />
+              )}
+
+              {section === "decisions" && (
+                <DecisionsBoard
+                  agenda={workspace.agenda}
+                  configLists={workspace.meeting.configLists}
+                  canManageMeeting={workspace.canManageMeeting}
+                  isReadOnly={workspace.isReadOnly}
+                  lang={lang}
+                  onUpdateDecision={handleUpdateDecision}
+                  onJumpToRequirement={(tid, rid) => navigateToTopic(tid, rid, 4)}
+                  onConvertDecisionToAction={handleConvertDecisionToAction}
+                />
+              )}
+
+              {section === "summary" && (
+                <MeetingSummarySection
+                  meeting={workspace.meeting}
+                  agenda={workspace.agenda}
+                  participants={workspace.participants}
+                  notes={workspace.notes}
+                  actions={workspace.actions}
+                  currentUser={user}
+                  canManageMeeting={workspace.canManageMeeting}
+                  isReadOnly={workspace.isReadOnly}
+                  lang={lang}
+                  onJumpToRequirement={(tid, rid) => navigateToTopic(tid, rid, 4)}
+                  onDeepLinkNote={handleDeepLinkNote}
+                  onSaveAction={handleSaveAction}
+                  onDeleteAction={handleDeleteAction}
+                  onUpdateMeetingStatus={handleUpdateMeetingStatus}
+                  onUpdateRecommendations={async (text) => {
+                    await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        nextMeetingRecommendations: {
+                          en: isAr ? workspace.meeting.nextMeetingRecommendations.en : text,
+                          ar: isAr ? text : workspace.meeting.nextMeetingRecommendations.ar,
+                        },
+                      }),
+                    });
+                  }}
+                  onDuplicateMeeting={handleDuplicateMeeting}
+                />
+              )}
+
+              {section === "builder" && isHostOrAdmin && (
+                <AgendaBuilderSection
+                  meeting={workspace.meeting}
+                  agenda={workspace.agenda}
+                  participants={workspace.participants}
+                  isReadOnly={workspace.isReadOnly}
+                  lang={lang}
+                  onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
+                  onDuplicateMeeting={handleDuplicateMeeting}
+                  onCreateNewMeeting={handleCreateNewMeeting}
+                />
+              )}
+
+              {section === "library" && isHostOrAdmin && (
+                <MasterLibrarySection
+                  currentUser={user}
+                  lang={lang}
+                  onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Contextual Notes Side Panel / Mobile Bottom Sheet */}
+      {workspace && (
+        <NotesDrawer
+          open={drawerOpen}
+          target={drawerTarget}
+          notes={workspace.notes}
+          currentUser={user}
+          canManageMeeting={workspace.canManageMeeting}
           lang={lang}
-          onSelect={(id) => {
-            setActiveMeetingId(id);
-            const target = meetings.find((m) => m.id === id);
-            setActiveTopicId(target?.topics[0]?.id || "");
-            setActiveReqId(target?.topics[0]?.requirements[0]?.id || null);
+          highlightedNoteId={highlightedNoteId}
+          onClose={() => {
+            setDrawerOpen(false);
+            noteDraftDirtyRef.current = false;
           }}
-          onCreateBlank={handleCreateBlankMeeting}
-          onClone={handleCloneMeeting}
-          onDelete={handleDeleteMeeting}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
-          onResetSeed={handleResetSeed}
-          onClose={() => setMeetingsModalOpen(false)}
+          onDraftDirtyChange={(dirty) => {
+            noteDraftDirtyRef.current = dirty;
+          }}
+          onCreateNote={handleCreateNote}
+          onUpdateNote={handleUpdateNote}
+          onDeleteNote={handleDeleteNote}
+          onConvertToAction={handleConvertNoteToAction}
         />
       )}
     </div>

@@ -2,654 +2,1056 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertCircle,
+  BookOpen,
+  Check,
   CheckCircle2,
-  ChevronRight,
+  ChevronDown,
   ChevronLeft,
-  Eye,
-  Layers,
-  Pencil,
-  Copy,
-  Trash2,
-  Plus,
-  Sparkles,
-  AlertTriangle,
-  HelpCircle,
-  MessageSquare,
-  UserCheck,
+  ChevronRight,
+  Clock,
   FileText,
-  ArrowUp,
-  ArrowDown,
+  History,
+  Layers,
+  ListChecks,
+  ListTodo,
+  Lock,
+  Sparkles,
+  Tag,
 } from "lucide-react";
 import type {
+  ConfigLists,
   DecisionStatus,
+  DiscussionStatus,
   Lang,
-  Meeting,
-  Requirement,
-  Topic,
+  ResolvedAgendaTopic,
+  ResolvedRequirement,
 } from "@/types/meeting";
-import { DECISION_META, pickText, UI_TEXT } from "@/lib/i18n";
-import { AnimatedWorkflow } from "./AnimatedWorkflow";
-import { BeforeAfterPanel } from "./BeforeAfterPanel";
+import {
+  DECISION_META,
+  DISCUSSION_META,
+  pickText,
+  UI_TEXT,
+} from "@/lib/i18n";
+import AnimatedWorkflow from "@/components/AnimatedWorkflow";
+import BeforeAfterPanel from "@/components/BeforeAfterPanel";
+import NoteTrigger, { type NoteTargetContext } from "@/components/NoteTrigger";
 
 interface TopicWorkspaceProps {
-  meeting: Meeting;
-  topic: Topic;
-  activeReqId: string | null;
-  lang: Lang;
-  editMode: boolean;
-  presentMode: boolean;
+  topic: ResolvedAgendaTopic;
+  topicIndex: number;
+  totalTopics: number;
+  selectedReqId: string;
   onSelectReq: (reqId: string) => void;
+  activeStep: number;
+  onActiveStepChange: (step: number) => void;
+  expandAll: boolean;
+  onExpandAllChange: (val: boolean) => void;
+  activeWorkflowStep?: number;
+  onWorkflowStepChange?: (idx: number) => void;
+  lang: Lang;
+  presentationMode: boolean;
+  canManageMeeting: boolean;
+  isReadOnly: boolean;
+  configLists: ConfigLists;
+  noteCounts: Record<string, number>;
+  highlightedElementId?: string | null;
+  onOpenNote: (target: NoteTargetContext) => void;
+  onUpdateDecision: (
+    req: ResolvedRequirement,
+    patch: {
+      discussionStatus?: DiscussionStatus;
+      decision?: DecisionStatus;
+      targetPhase?: string;
+      decisionOwner?: string;
+      supportingNotes?: string;
+    }
+  ) => Promise<void>;
+  onToggleTopicComplete: (topic: ResolvedAgendaTopic) => Promise<void>;
   onNextTopic: () => void;
-  onToggleTopicComplete: (topicId: string) => void;
-  onUpdateRequirement: (
-    topicId: string,
-    reqId: string,
-    patch: Partial<Requirement>
-  ) => void;
-  onOpenAddReq: (topicId: string) => void;
-  onOpenEditReq: (topicId: string, req: Requirement) => void;
-  onDuplicateReq: (topicId: string, req: Requirement) => void;
-  onDeleteReq: (topicId: string, reqId: string) => void;
-  onMoveReq: (topicId: string, reqId: string, dir: -1 | 1) => void;
+  onPrevTopic: () => void;
+  onConvertDecisionToAction?: (req: ResolvedRequirement) => void;
 }
 
+const DISCUSSION_OPTIONS: DiscussionStatus[] = [
+  "not_started",
+  "in_progress",
+  "discussed",
+  "skipped",
+];
+
 const DECISION_OPTIONS: DecisionStatus[] = [
+  "pending",
   "approved",
   "needs_clarification",
   "deferred",
   "rejected",
-  "pending",
 ];
 
-export function TopicWorkspace({
-  meeting,
+export default function TopicWorkspace({
   topic,
-  activeReqId,
-  lang,
-  editMode,
-  presentMode,
+  topicIndex,
+  totalTopics,
+  selectedReqId,
   onSelectReq,
-  onNextTopic,
+  activeStep,
+  onActiveStepChange,
+  expandAll,
+  onExpandAllChange,
+  activeWorkflowStep,
+  onWorkflowStepChange,
+  lang,
+  presentationMode,
+  canManageMeeting,
+  isReadOnly,
+  configLists,
+  noteCounts,
+  highlightedElementId,
+  onOpenNote,
+  onUpdateDecision,
   onToggleTopicComplete,
-  onUpdateRequirement,
-  onOpenAddReq,
-  onOpenEditReq,
-  onDuplicateReq,
-  onDeleteReq,
-  onMoveReq,
+  onNextTopic,
+  onPrevTopic,
+  onConvertDecisionToAction,
 }: TopicWorkspaceProps) {
   const t = UI_TEXT[lang];
-  const isRtl = lang === "ar";
+  const isAr = lang === "ar";
 
-  const req =
-    topic.requirements.find((r) => r.id === activeReqId) ||
-    topic.requirements[0] ||
-    null;
+  const req: ResolvedRequirement | undefined =
+    topic.requirements.find((r) => r.id === selectedReqId) || topic.requirements[0];
+  const reqIdx = req ? topic.requirements.findIndex((r) => r.id === req.id) : -1;
 
-  // Progressive disclosure step (0..4):
-  // 0 = Current State, 1 = Requested Change, 2 = Proposed Implementation (+Before/After & Workflow),
-  // 3 = Impact Analysis, 4 = Business Decision & Live Notes
-  const [revealedStep, setRevealedStep] = useState<number>(0);
+  // Track which steps (0..4) have been completed/collapsed per requirement
+  const [completedSteps, setCompletedSteps] = useState<number[]>([]);
+  const [notesDraft, setNotesDraft] = useState(req?.supportingNotes || "");
+  const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
-    setRevealedStep(editMode ? 4 : 0);
-  }, [req?.id, editMode]);
+    setCompletedSteps([]);
+  }, [req?.id]);
 
-  // Keyboard Space to reveal next progressive block in Presentation/Meeting mode
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(tag)) return;
-      if (e.code === "Space" && req) {
-        e.preventDefault();
-        setRevealedStep((prev) => Math.min(4, prev + 1));
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [req]);
+    setNotesDraft(req?.supportingNotes || "");
+  }, [req?.id, req?.supportingNotes]);
 
-  const currentReqIdx = req
-    ? topic.requirements.findIndex((r) => r.id === req.id)
-    : -1;
-
-  const handleCompleteAndContinue = () => {
-    if (!req) return;
-    if (revealedStep < 4) {
-      setRevealedStep((s) => s + 1);
-      return;
-    }
-    // Mark current requirement discussed & move to next requirement or next topic
-    onUpdateRequirement(topic.id, req.id, { discussed: true });
-    if (currentReqIdx < topic.requirements.length - 1) {
-      onSelectReq(topic.requirements[currentReqIdx + 1].id);
-      setRevealedStep(0);
-    } else {
-      if (!topic.completed) {
-        onToggleTopicComplete(topic.id);
-      }
-      onNextTopic();
+  const handleCompleteStep = (stepIdx: number) => {
+    setCompletedSteps((prev) => (prev.includes(stepIdx) ? prev : [...prev, stepIdx]));
+    if (stepIdx < 4) {
+      onActiveStepChange(stepIdx + 1);
     }
   };
 
-  return (
-    <div className="space-y-5 animate-reveal">
-      {/* Topic Header Banner */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-card relative overflow-hidden">
-        <div
-          className={`absolute top-0 bottom-0 w-1.5 bg-gradient-to-b from-[#0046B8] to-[#009CE6] ${
-            isRtl ? "right-0" : "left-0"
-          }`}
-        />
-
-        <div className="flex flex-wrap items-start justify-between gap-4">
+  // Custom agenda item (no Master Requirements attached)
+  if (topic.itemType === "custom" || !req) {
+    const topicElId = `topic-${topic.topicId}`;
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#061838] text-[#E5B94B] px-2.5 py-1 text-[11px] font-bold tracking-wider uppercase">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#1B6CD6]">
+              {topic.moduleTag}
+            </span>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0A2558] mt-1">
+              {pickText(topic.title, lang)}
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">{pickText(topic.subtitle, lang)}</p>
+          </div>
+          <NoteTrigger
+            target={{
+              moduleId: topic.moduleId,
+              topicId: topic.topicId,
+              targetElementType: "agenda_item",
+              targetElementId: topicElId,
+              targetElementTitle: topic.title,
+              contextTrail: topic.title,
+            }}
+            count={noteCounts[topicElId] || 0}
+            lang={lang}
+            onOpen={onOpenNote}
+          />
+        </div>
+        {canManageMeeting && !isReadOnly && (
+          <button
+            type="button"
+            onClick={() => onToggleTopicComplete(topic)}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+              topic.completed
+                ? "bg-emerald-600 text-white border-emerald-600"
+                : "bg-white text-[#0A2558] border-slate-300 hover:bg-slate-50"
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {topic.completed ? t.topicCompleted : t.markTopicDone}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const trailBase = {
+    en: `${topic.moduleTitle?.en || topic.moduleTag} → ${topic.title.en} → ${req.code}: ${req.title.en}`,
+    ar: `${topic.moduleTitle?.ar || topic.moduleTag} ← ${topic.title.ar} ← ${req.code}: ${req.title.ar}`,
+  };
+
+  const makeTarget = (
+    type: NoteTargetContext["targetElementType"],
+    suffix: string,
+    titleObj: { en: string; ar: string }
+  ): NoteTargetContext => ({
+    moduleId: req.moduleId || topic.moduleId,
+    topicId: topic.topicId,
+    requirementId: req.id,
+    targetElementType: type,
+    targetElementId: `${req.id}-${suffix}`,
+    targetElementTitle: titleObj,
+    contextTrail: {
+      en: `${trailBase.en} → ${titleObj.en}`,
+      ar: `${trailBase.ar} ← ${titleObj.ar}`,
+    },
+    contentVersion: req.version,
+  });
+
+  const isStepOpen = (idx: number) => expandAll || activeStep === idx;
+
+  const stepConfigs = [
+    {
+      idx: 0,
+      label: t.stepLabels[0],
+      type: "current_state" as const,
+      suffix: "current-state",
+      titleObj: { en: "Current State", ar: "الوضع الحالي" },
+    },
+    {
+      idx: 1,
+      label: t.stepLabels[1],
+      type: "requested_change" as const,
+      suffix: "requested-change",
+      titleObj: { en: "Requested Change", ar: "التعديل المطلوب" },
+    },
+    {
+      idx: 2,
+      label: t.stepLabels[2],
+      type: "proposed_implementation" as const,
+      suffix: "proposed-implementation",
+      titleObj: { en: "Proposed Implementation", ar: "التصور المقترح" },
+    },
+    {
+      idx: 3,
+      label: t.stepLabels[3],
+      type: "impact_analysis" as const,
+      suffix: "impact-analysis",
+      titleObj: { en: "Impact Analysis", ar: "تحليل الأثر" },
+    },
+    {
+      idx: 4,
+      label: t.stepLabels[4],
+      type: "decision" as const,
+      suffix: "decision",
+      titleObj: { en: "Business Decision", ar: "القرار المطلوب" },
+    },
+  ];
+
+  const decMeta = DECISION_META[req.decision];
+  const discMeta = DISCUSSION_META[req.discussionStatus];
+
+  return (
+    <div className="space-y-5">
+      {/* Topic Banner */}
+      <div
+        id={`el-topic-${topic.topicId}`}
+        className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 text-[#0F3E8C] border border-blue-200">
                 <Layers className="w-3 h-3" />
                 {topic.moduleTag}
               </span>
-              {topic.completed && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {t.topicCompleted}
+              {topic.estimatedMinutes && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                  <Clock className="w-3 h-3" />
+                  {topic.estimatedMinutes} {isAr ? "د" : "min"}
                 </span>
               )}
+              <span className="text-[11px] font-semibold text-slate-400">
+                {topicIndex + 1} / {totalTopics}
+              </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#061838]">
+            <h2
+              className={`font-extrabold text-[#0A2558] mt-1.5 ${
+                presentationMode ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
+              }`}
+            >
               {pickText(topic.title, lang)}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               {pickText(topic.subtitle, lang)}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 no-print">
-            <button
-              type="button"
-              onClick={() => onToggleTopicComplete(topic.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold border transition ${
-                topic.completed
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
-                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {topic.completed ? t.topicCompleted : t.markTopicDone}
-            </button>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <NoteTrigger
+              target={{
+                moduleId: topic.moduleId,
+                topicId: topic.topicId,
+                targetElementType: "topic",
+                targetElementId: `topic-${topic.topicId}`,
+                targetElementTitle: topic.title,
+                contextTrail: {
+                  en: `${topic.moduleTag} → ${topic.title.en}`,
+                  ar: `${topic.moduleTag} ← ${topic.title.ar}`,
+                },
+              }}
+              count={noteCounts[`topic-${topic.topicId}`] || 0}
+              lang={lang}
+              onOpen={onOpenNote}
+              compact
+            />
 
-            {editMode && (
+            {/* Explicit manual topic completion — never auto-completed on last requirement! */}
+            {canManageMeeting && !isReadOnly && (
               <button
                 type="button"
-                onClick={() => onOpenAddReq(topic.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0046B8] hover:bg-[#003999] text-white px-3.5 py-2 text-xs font-bold transition"
+                onClick={() => onToggleTopicComplete(topic)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  topic.completed
+                    ? "bg-emerald-600 text-white border-emerald-600"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700"
+                }`}
               >
-                <Plus className="w-4 h-4" />
-                {t.addRequirement}
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {topic.completed ? t.topicCompleted : t.markTopicDone}
               </button>
             )}
           </div>
         </div>
 
-        {/* Requirement Selector Pills within this Topic */}
-        {topic.requirements.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
-            {topic.requirements.map((item, idx) => {
-              const isSelected = req?.id === item.id;
-              const dec = DECISION_META[item.decision];
-              return (
-                <div key={item.id} className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onSelectReq(item.id)}
-                    className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold border transition-all ${
-                      isSelected
-                        ? "bg-[#061838] text-white border-[#061838] shadow-sm"
-                        : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    <span className={`h-2 w-2 rounded-full ${dec.dotClass}`} />
-                    <span className="opacity-75 font-mono text-[11px]">{item.code}</span>
-                    <span className="max-w-[210px] truncate">{pickText(item.title, lang)}</span>
-                  </button>
-                  {editMode && (
-                    <div className="inline-flex items-center gap-0.5 no-print">
-                      <button
-                        type="button"
-                        onClick={() => onMoveReq(topic.id, item.id, -1)}
-                        disabled={idx === 0}
-                        title={t.moveUp}
-                        className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-30"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onMoveReq(topic.id, item.id, 1)}
-                        disabled={idx === topic.requirements.length - 1}
-                        title={t.moveDown}
-                        className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-30"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Empty state if topic has no requirements */}
-      {!req ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <p className="text-sm text-slate-500 mb-3">
-            {lang === "ar"
-              ? "لا توجد متطلبات في هذا المحور بعد."
-              : "No requirements in this topic yet."}
-          </p>
-          <button
-            type="button"
-            onClick={() => onOpenAddReq(topic.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0046B8] text-white px-4 py-2 text-xs font-bold"
-          >
-            <Plus className="w-4 h-4" />
-            {t.addRequirement}
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-8 shadow-card space-y-6">
-          {/* Requirement Header + Badges + Edit Actions */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
-            <div className="space-y-2.5 flex-1 min-w-[260px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-blue-50 text-[#0046B8] border border-blue-200 px-2.5 py-0.5 text-[11px] font-bold">
-                  {req.requirementType}
-                </span>
-                <span className="rounded-md bg-slate-100 text-slate-700 px-2.5 py-0.5 text-[11px] font-mono font-bold">
-                  {req.code}
-                </span>
-                <span className="rounded-md bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold">
-                  {req.source}
-                </span>
-                <span
-                  className={`rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
-                    DECISION_META[req.decision].badgeClass
-                  }`}
-                >
-                  {DECISION_META[req.decision][lang]}
-                </span>
-              </div>
-
-              <h3
-                className={`font-extrabold text-[#061838] leading-snug ${
-                  presentMode ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
+        {/* Requirement Selector Pills within Topic */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap gap-2">
+          {topic.requirements.map((item) => {
+            const active = item.id === req.id;
+            const dMeta = DECISION_META[item.decision];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectReq(item.id)}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition max-w-full ${
+                  active
+                    ? "bg-[#0A2558] text-white border-[#0A2558] shadow-sm"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50"
                 }`}
               >
-                {pickText(req.title, lang)}
-              </h3>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${dMeta.dotClass}`} />
+                <span className="font-mono font-bold shrink-0">{item.code}</span>
+                <span className="truncate max-w-[180px] sm:max-w-[240px]">
+                  {pickText(item.title, lang)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-              {/* Metadata strip: Requested By + Affected Modules */}
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 pt-1">
-                <div className="inline-flex items-center gap-1.5">
-                  <UserCheck className="w-3.5 h-3.5 text-[#0046B8]" />
-                  <span className="font-semibold text-slate-500">{t.requestedBy}:</span>
-                  <span className="font-bold text-[#061838]">
-                    {pickText(req.requestedBy, lang)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-slate-500">{t.affectedModules}:</span>
-                  {req.affectedModules.map((mod) => (
-                    <span
-                      key={mod}
-                      className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
-                    >
-                      {mod}
-                    </span>
-                  ))}
-                </div>
-              </div>
+      {/* Requirement Card Header & Full Traceability (EPIC 06 TASK 06.01) */}
+      <div
+        id={`el-req-${req.id}`}
+        className={`bg-white rounded-2xl border p-4 sm:p-6 shadow-sm space-y-4 transition ${
+          highlightedElementId === `req-${req.id}`
+            ? "border-[#1B6CD6] ring-4 ring-blue-200"
+            : "border-slate-200"
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[#0A2558] text-white">
+                {req.code}
+              </span>
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700">
+                {req.requirementType}
+              </span>
+              <span
+                className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${discMeta.badgeClass}`}
+              >
+                {t.discussionProgress}: {discMeta[lang]}
+              </span>
+              <span
+                className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${decMeta.badgeClass}`}
+              >
+                {decMeta[lang]}
+              </span>
+              {req.isArchivedSnapshot && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+                  {isAr ? "لقطة تاريخية محفوظة" : "Historical Snapshot"}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 no-print">
-              <button
-                type="button"
-                onClick={() => setRevealedStep((prev) => (prev < 4 ? 4 : 0))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                {revealedStep < 4 ? t.showAllSteps : t.collapseSteps}
-              </button>
+            <h3
+              className={`font-extrabold text-[#0A2558] mt-2 ${
+                presentationMode ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl"
+              }`}
+            >
+              {pickText(req.title, lang)}
+            </h3>
+          </div>
 
-              {editMode && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onOpenEditReq(topic.id, req)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#0046B8] px-3 py-1.5 text-xs font-bold"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    {t.editRequirement}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDuplicateReq(topic.id, req)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-1.5 text-xs font-bold"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    {t.duplicateRequirement}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteReq(topic.id, req.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3 py-1.5 text-xs font-bold"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    {t.deleteRequirement}
-                  </button>
-                </>
-              )}
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onExpandAllChange(!expandAll)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
+            >
+              {expandAll ? t.collapseSteps : t.showAllSteps}
+            </button>
+            <NoteTrigger
+              target={{
+                moduleId: req.moduleId || topic.moduleId,
+                topicId: topic.topicId,
+                requirementId: req.id,
+                targetElementType: "requirement",
+                targetElementId: `req-${req.id}`,
+                targetElementTitle: req.title,
+                contextTrail: trailBase,
+                contentVersion: req.version,
+              }}
+              count={noteCounts[`req-${req.id}`] || 0}
+              lang={lang}
+              onOpen={onOpenNote}
+            />
+          </div>
+        </div>
+
+        {/* Traceability Metadata Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div className="text-[10px] font-bold uppercase text-slate-400">{t.requestedBy}</div>
+            <div className="font-semibold text-slate-800 mt-0.5">
+              {pickText(req.requestedBy, lang) || (isAr ? "غير محدد" : "Not Specified")}
             </div>
           </div>
 
-          {/* Interactive Stepper Navigation (Click any step to jump OR follow Complete & Continue) */}
-          <div className="flex flex-wrap items-center gap-2 no-print">
-            {t.stepLabels.map((label, idx) => {
-              const isOpen = idx <= revealedStep;
-              const isCurrent = idx === revealedStep;
-              return (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setRevealedStep(idx)}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold border transition-all ${
-                    isCurrent
-                      ? "bg-[#0046B8] text-white border-[#0046B8] shadow-sm"
-                      : isOpen
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100"
-                  }`}
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div className="text-[10px] font-bold uppercase text-slate-400">{t.source}</div>
+            <div className="font-semibold text-slate-800 mt-0.5">
+              {(req.sources && req.sources.length ? req.sources : [req.source]).join(" · ")}
+            </div>
+            {req.sourceRef && (
+              <div className="text-[10px] text-slate-500 mt-0.5 truncate" title={req.sourceRef}>
+                {req.sourceRef}
+              </div>
+            )}
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div className="text-[10px] font-bold uppercase text-slate-400">
+              {t.affectedModules}
+            </div>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {(req.affectedModules || []).slice(0, 3).map((mod) => (
+                <span
+                  key={mod}
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700"
                 >
+                  {mod}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div className="text-[10px] font-bold uppercase text-slate-400">
+              {t.relatedStories} & {t.businessRules}
+            </div>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {(req.relatedUserStoryIds || []).map((us) => (
+                <span
+                  key={us}
+                  className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0F3E8C] font-mono text-[10px] font-bold"
+                >
+                  {us}
+                </span>
+              ))}
+              {(req.relatedBusinessRules || []).map((br) => {
+                const brElId = `${req.id}-br-${br}`;
+                return (
                   <span
-                    className={`h-5 w-5 rounded-full text-[10px] flex items-center justify-center font-extrabold ${
-                      isCurrent
-                        ? "bg-white/20 text-white"
-                        : isOpen
+                    key={br}
+                    id={`el-${brElId}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-mono text-[10px] font-bold"
+                  >
+                    {br}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenNote(
+                          makeTarget("business_rule", `br-${br}`, {
+                            en: `Business Rule ${br}`,
+                            ar: `قاعدة عمل ${br}`,
+                          })
+                        )
+                      }
+                      title={t.addNote}
+                      className="no-print hover:text-[#0A2558]"
+                    >
+                      +{noteCounts[brElId] || ""}
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Progressive Step Bar */}
+        <div className="no-print flex flex-wrap items-center gap-1.5 pt-1">
+          {stepConfigs.map((st) => {
+            const isCurrent = !expandAll && activeStep === st.idx;
+            const isDone = completedSteps.includes(st.idx) || st.idx < activeStep;
+            return (
+              <button
+                key={st.idx}
+                type="button"
+                onClick={() => onActiveStepChange(st.idx)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                  isCurrent
+                    ? "bg-[#1B6CD6] text-white border-[#1B6CD6] shadow-sm"
+                    : isDone
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <span className="w-4 h-4 rounded-full bg-black/10 flex items-center justify-center text-[10px] font-bold">
+                  {isDone && !isCurrent ? <Check className="w-2.5 h-2.5" /> : st.idx + 1}
+                </span>
+                <span>{st.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Progressive Disclosure Accordion Steps (TASK 05.02: Auto-collapse completed + Reopenable!) */}
+      <div className="space-y-3">
+        {stepConfigs.map((st) => {
+          const open = isStepOpen(st.idx);
+          const isDone = completedSteps.includes(st.idx) || (!expandAll && st.idx < activeStep);
+          const targetCtx = makeTarget(st.type, st.suffix, st.titleObj);
+          const isDeepHighlighted = highlightedElementId === targetCtx.targetElementId;
+
+          return (
+            <div
+              key={st.idx}
+              id={`el-${targetCtx.targetElementId}`}
+              className={`rounded-2xl border bg-white overflow-hidden transition-all duration-300 motion-reduce:transition-none ${
+                isDeepHighlighted
+                  ? "border-[#1B6CD6] ring-4 ring-blue-200 shadow-md"
+                  : open
+                  ? "border-[#1B6CD6]/60 shadow-sm"
+                  : isDone
+                  ? "border-emerald-200 bg-emerald-50/20"
+                  : "border-slate-200 opacity-85"
+              }`}
+            >
+              {/* Collapsible Header Bar */}
+              <div
+                onClick={() => onActiveStepChange(st.idx)}
+                className="cursor-pointer px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                      open
+                        ? "bg-[#0A2558] text-white"
+                        : isDone
                         ? "bg-emerald-600 text-white"
                         : "bg-slate-200 text-slate-600"
                     }`}
                   >
-                    {isOpen && !isCurrent ? "✓" : idx + 1}
+                    {isDone && !open ? <Check className="w-4 h-4" /> : st.idx + 1}
                   </span>
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* STEP 1: Current Implementation */}
-          <div className="rounded-2xl border border-slate-200 bg-[#F8FAFD] p-5 animate-reveal">
-            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
-              <FileText className="w-4 h-4 text-[#0046B8]" />
-              <span>
-                01 · {t.currentState}
-              </span>
-            </div>
-            <p
-              className={`text-slate-700 leading-relaxed whitespace-pre-line ${
-                presentMode ? "text-base sm:text-lg" : "text-sm"
-              }`}
-            >
-              {pickText(req.currentState, lang)}
-            </p>
-          </div>
-
-          {/* STEP 2: Requested Change */}
-          {revealedStep >= 1 && (
-            <div className="rounded-2xl border border-blue-200/90 bg-blue-50/40 p-5 animate-reveal">
-              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#0046B8] mb-2">
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  02 · {t.requestedState}
-                </span>
-              </div>
-              <p
-                className={`text-[#061838] font-medium leading-relaxed whitespace-pre-line ${
-                  presentMode ? "text-base sm:text-lg" : "text-sm"
-                }`}
-              >
-                {pickText(req.requestedState, lang)}
-              </p>
-            </div>
-          )}
-
-          {/* STEP 3: Proposed Implementation + Before/After + Animated Workflow */}
-          {revealedStep >= 2 && (
-            <div className="space-y-4 animate-reveal">
-              <div className="rounded-2xl border border-[#C99A2E]/45 bg-gradient-to-br from-amber-50/60 via-white to-sky-50/40 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#061838]">
-                    03 · {t.proposedFlow}
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#061838] text-[#E5B94B] px-3 py-1 text-[10px] font-extrabold tracking-wider uppercase">
-                    {t.proposalBadge}
-                  </span>
-                </div>
-                <p
-                  className={`text-slate-800 leading-relaxed whitespace-pre-line ${
-                    presentMode ? "text-base sm:text-lg" : "text-sm"
-                  }`}
-                >
-                  {pickText(req.proposedImplementation, lang)}
-                </p>
-              </div>
-
-              {(req.showBeforeAfter || editMode) && (
-                <BeforeAfterPanel
-                  items={req.beforeAfter}
-                  lang={lang}
-                  editMode={editMode}
-                  onChange={(items) =>
-                    onUpdateRequirement(topic.id, req.id, {
-                      beforeAfter: items,
-                      showBeforeAfter: items.length > 0,
-                    })
-                  }
-                />
-              )}
-
-              {(req.showWorkflow || editMode) && (
-                <AnimatedWorkflow
-                  title={pickText(req.workflowTitle, lang) || undefined}
-                  steps={req.workflow}
-                  lang={lang}
-                  editMode={editMode}
-                  actors={meeting.configLists.actors}
-                  onChangeSteps={(steps) =>
-                    onUpdateRequirement(topic.id, req.id, {
-                      workflow: steps,
-                      showWorkflow: steps.length > 0,
-                    })
-                  }
-                />
-              )}
-            </div>
-          )}
-
-          {/* STEP 4: Impact Analysis */}
-          {revealedStep >= 3 && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5 animate-reveal">
-              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-800 mb-2">
-                <AlertTriangle className="w-4 h-4" />
-                <span>
-                  04 · {t.impactAnalysis}
-                </span>
-              </div>
-              <p
-                className={`text-slate-800 leading-relaxed whitespace-pre-line ${
-                  presentMode ? "text-base sm:text-lg" : "text-sm"
-                }`}
-              >
-                {pickText(req.impactAnalysis, lang)}
-              </p>
-            </div>
-          )}
-
-          {/* STEP 5: Business Decision + Live Decision Tracking + Meeting Notes */}
-          {revealedStep >= 4 && (
-            <div className="rounded-2xl border-2 border-[#061838]/15 bg-[#F7FAFE] p-5 sm:p-6 space-y-5 animate-reveal">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#061838] mb-3">
-                  <HelpCircle className="w-4 h-4 text-[#0046B8]" />
-                  <span>
-                    05 · {t.decisionRequired}
-                  </span>
-                </div>
-                <ul className="space-y-2">
-                  {req.decisionQuestions.map((q, idx) => (
-                    <li
-                      key={idx}
-                      className="flex items-start gap-2.5 rounded-xl bg-white border border-slate-200/80 p-3 text-sm text-[#061838] font-medium"
-                    >
-                      <span className="h-5 w-5 shrink-0 rounded-full bg-[#0046B8]/10 text-[#0046B8] text-xs font-extrabold flex items-center justify-center mt-0.5">
-                        {idx + 1}
-                      </span>
-                      <span>{pickText(q, lang)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Live Decision Selector */}
-              <div className="pt-4 border-t border-slate-200/80">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-2.5">
-                  {t.liveDecisionTitle}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {DECISION_OPTIONS.map((status) => {
-                    const meta = DECISION_META[status];
-                    const active = req.decision === status;
-                    return (
-                      <button
-                        key={status}
-                        type="button"
-                        onClick={() =>
-                          onUpdateRequirement(topic.id, req.id, {
-                            decision: status,
-                            discussed: status !== "pending",
-                          })
-                        }
-                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
-                          active
-                            ? `${meta.badgeClass} ring-2 ring-[#061838]/25 shadow-sm scale-[1.02]`
-                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`font-bold text-[#0A2558] ${
+                          presentationMode ? "text-base sm:text-lg" : "text-sm sm:text-base"
                         }`}
                       >
-                        <span className={`h-2.5 w-2.5 rounded-full ${meta.dotClass}`} />
-                        <span>{meta[lang]}</span>
-                      </button>
-                    );
-                  })}
+                        {st.label}
+                      </span>
+                      {st.idx === 2 && (
+                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E5B94B]/20 text-[#926B08] text-[10px] font-bold">
+                          <Sparkles className="w-3 h-3" />
+                          {t.proposalBadge}
+                        </span>
+                      )}
+                      {isDone && !open && (
+                        <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                          {isAr ? "مكتمل — اضغط للفتح" : "Completed · Click to reopen"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Phase & Owner quick selectors */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      {t.targetPhase}
-                    </label>
-                    <select
-                      value={req.targetPhase}
-                      onChange={(e) =>
-                        onUpdateRequirement(topic.id, req.id, {
-                          targetPhase: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#061838]"
+                <div className="flex items-center gap-2 shrink-0">
+                  <NoteTrigger
+                    target={targetCtx}
+                    count={noteCounts[targetCtx.targetElementId] || 0}
+                    lang={lang}
+                    onOpen={onOpenNote}
+                    compact
+                  />
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform ${
+                      open ? "rotate-180 text-[#0A2558]" : ""
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Expanded Step Content */}
+              {open && (
+                <div className="px-4 sm:px-6 pb-5 pt-2 border-t border-slate-100 space-y-4">
+                  {/* Step 0: Current State */}
+                  {st.idx === 0 && (
+                    <p
+                      className={`text-slate-700 leading-relaxed whitespace-pre-line ${
+                        presentationMode ? "text-base sm:text-lg" : "text-sm"
+                      }`}
                     >
-                      <option value="">
-                        {lang === "ar" ? "— اختر المرحلة —" : "— Select Phase —"}
-                      </option>
-                      {meeting.configLists.phases.map((ph) => (
-                        <option key={ph} value={ph}>
-                          {ph}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      {t.decisionOwner}
-                    </label>
-                    <input
-                      type="text"
-                      value={req.decisionOwner}
-                      onChange={(e) =>
-                        onUpdateRequirement(topic.id, req.id, {
-                          decisionOwner: e.target.value,
-                        })
-                      }
-                      placeholder={lang === "ar" ? "فزعة / تطوير / مشترك" : "Fazaa / Tatweer / Joint"}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#061838]"
-                    />
-                  </div>
+                      {pickText(req.currentState, lang)}
+                    </p>
+                  )}
+
+                  {/* Step 1: Requested Change */}
+                  {st.idx === 1 && (
+                    <div className="space-y-3">
+                      <p
+                        className={`text-slate-800 leading-relaxed whitespace-pre-line ${
+                          presentationMode ? "text-base sm:text-lg" : "text-sm"
+                        }`}
+                      >
+                        {pickText(req.requestedState, lang)}
+                      </p>
+                      {req.acceptanceCriteria?.length > 0 && (
+                        <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/70">
+                          <div className="text-xs font-bold text-[#0A2558] flex items-center gap-1.5 mb-2">
+                            <ListChecks className="w-4 h-4 text-[#1B6CD6]" />
+                            {t.acceptanceCriteria}
+                          </div>
+                          <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc ps-5">
+                            {req.acceptanceCriteria.map((ac, i) => (
+                              <li key={i}>{pickText(ac, lang)}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 2: Proposed Implementation + Before/After + Animated Workflow */}
+                  {st.idx === 2 && (
+                    <div className="space-y-4">
+                      <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/80 text-xs text-amber-900 font-semibold flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>{t.proposalBadge}</span>
+                      </div>
+                      <p
+                        className={`text-slate-800 leading-relaxed whitespace-pre-line ${
+                          presentationMode ? "text-base sm:text-lg" : "text-sm"
+                        }`}
+                      >
+                        {pickText(req.proposedImplementation, lang)}
+                      </p>
+
+                      {req.showBeforeAfter && req.beforeAfter.length > 0 && (
+                        <BeforeAfterPanel
+                          items={req.beforeAfter}
+                          lang={lang}
+                          presentationMode={presentationMode}
+                          highlightedElementId={highlightedElementId}
+                          noteCounts={noteCounts}
+                          onOpenNote={onOpenNote}
+                          contextMeta={{
+                            moduleId: req.moduleId || topic.moduleId,
+                            topicId: topic.topicId,
+                            requirementId: req.id,
+                            trailPrefix: trailBase,
+                            contentVersion: req.version,
+                          }}
+                        />
+                      )}
+
+                      {req.showWorkflow && req.workflow.length > 0 && (
+                        <AnimatedWorkflow
+                          title={req.workflowTitle}
+                          steps={req.workflow}
+                          lang={lang}
+                          presentationMode={presentationMode}
+                          externalStep={activeWorkflowStep}
+                          onStepChange={onWorkflowStepChange}
+                          highlightedElementId={highlightedElementId}
+                          noteCounts={noteCounts}
+                          onOpenNote={onOpenNote}
+                          contextMeta={{
+                            moduleId: req.moduleId || topic.moduleId,
+                            topicId: topic.topicId,
+                            requirementId: req.id,
+                            trailPrefix: trailBase,
+                            diagramId: `${req.id}-diagram`,
+                            contentVersion: req.version,
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 3: Impact Analysis + Dependencies */}
+                  {st.idx === 3 && (
+                    <div className="space-y-4">
+                      <p
+                        className={`text-slate-800 leading-relaxed whitespace-pre-line ${
+                          presentationMode ? "text-base sm:text-lg" : "text-sm"
+                        }`}
+                      >
+                        {pickText(req.impactAnalysis, lang)}
+                      </p>
+
+                      {req.dependencies?.length > 0 && (
+                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-xs font-bold text-[#0A2558] flex items-center gap-1.5 mb-2">
+                            <Tag className="w-3.5 h-3.5 text-[#1B6CD6]" />
+                            {t.dependencies}
+                          </div>
+                          <ul className="space-y-1 text-xs sm:text-sm text-slate-700 list-disc ps-5">
+                            {req.dependencies.map((dep, i) => (
+                              <li key={i}>{pickText(dep, lang)}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 4: Business Questions + Separate Discussion Progress & Official Decision (EPIC 06) */}
+                  {st.idx === 4 && (
+                    <div className="space-y-5">
+                      {/* Business Questions — each with its own NoteTrigger! */}
+                      {req.decisionQuestions.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                            {t.decisionRequired}
+                          </div>
+                          <div className="space-y-2">
+                            {req.decisionQuestions.map((q, qIdx) => {
+                              const qTarget = makeTarget("decision_question", `q-${qIdx}`, {
+                                en: `Decision Question #${qIdx + 1}`,
+                                ar: `سؤال قرار #${qIdx + 1}`,
+                              });
+                              const qHigh = highlightedElementId === qTarget.targetElementId;
+                              return (
+                                <div
+                                  key={qIdx}
+                                  id={`el-${qTarget.targetElementId}`}
+                                  className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${
+                                    qHigh
+                                      ? "bg-blue-50 border-[#1B6CD6] ring-2 ring-blue-200"
+                                      : "bg-amber-50/50 border-amber-200/80"
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <span className="w-5 h-5 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                      {qIdx + 1}
+                                    </span>
+                                    <p
+                                      className={`text-slate-800 font-medium ${
+                                        presentationMode ? "text-base" : "text-xs sm:text-sm"
+                                      }`}
+                                    >
+                                      {pickText(q, lang)}
+                                    </p>
+                                  </div>
+                                  <NoteTrigger
+                                    target={qTarget}
+                                    count={noteCounts[qTarget.targetElementId] || 0}
+                                    lang={lang}
+                                    onOpen={onOpenNote}
+                                    compact
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Official Discussion Progress vs Official Decision Panel */}
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold uppercase tracking-wider text-[#0A2558] flex items-center gap-1.5">
+                            <BookOpen className="w-4 h-4 text-[#1B6CD6]" />
+                            {t.liveDecisionTitle}
+                          </div>
+                          {(!canManageMeeting || isReadOnly) && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                              <Lock className="w-3 h-3" />
+                              {isReadOnly
+                                ? isAr
+                                  ? "سجل مغلق للقراءة فقط"
+                                  : "Read-Only Record"
+                                : isAr
+                                ? "القرار الرسمي يُسجَّل بواسطة المضيف فقط"
+                                : "Official decisions are managed by the Host"}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 1. Discussion Progress (strictly separate from Decision!) */}
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600 mb-1.5">
+                            {t.discussionProgress}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {DISCUSSION_OPTIONS.map((ds) => {
+                              const meta = DISCUSSION_META[ds];
+                              const active = req.discussionStatus === ds;
+                              return (
+                                <button
+                                  key={ds}
+                                  type="button"
+                                  disabled={!canManageMeeting || isReadOnly}
+                                  onClick={() => onUpdateDecision(req, { discussionStatus: ds })}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                                    active
+                                      ? "bg-[#0A2558] text-white border-[#0A2558]"
+                                      : `${meta.badgeClass} opacity-80 hover:opacity-100`
+                                  } disabled:cursor-default`}
+                                >
+                                  {meta[lang]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 2. Official Decision Status */}
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600 mb-1.5">
+                            {t.liveDecisionTitle}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {DECISION_OPTIONS.map((stOpt) => {
+                              const meta = DECISION_META[stOpt];
+                              const active = req.decision === stOpt;
+                              return (
+                                <button
+                                  key={stOpt}
+                                  type="button"
+                                  disabled={!canManageMeeting || isReadOnly}
+                                  onClick={() => onUpdateDecision(req, { decision: stOpt })}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                                    active
+                                      ? "bg-[#0A2558] text-white border-[#0A2558] shadow-sm"
+                                      : meta.ringClass
+                                  } disabled:cursor-default`}
+                                >
+                                  <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
+                                  {meta[lang]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Owner, Target Phase & Official Supporting Notes */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              {t.targetPhase}
+                            </label>
+                            <select
+                              disabled={!canManageMeeting || isReadOnly}
+                              value={req.targetPhase}
+                              onChange={(e) =>
+                                onUpdateDecision(req, { targetPhase: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs disabled:bg-slate-100"
+                            >
+                              <option value="">{isAr ? "— اختر المرحلة —" : "— Select Phase —"}</option>
+                              {(configLists.phases || []).map((ph) => (
+                                <option key={ph} value={ph}>
+                                  {ph}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              {t.decisionOwner}
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canManageMeeting || isReadOnly}
+                              defaultValue={req.decisionOwner}
+                              key={`${req.id}-${req.decisionOwner}`}
+                              onBlur={(e) => {
+                                if (e.target.value !== req.decisionOwner) {
+                                  onUpdateDecision(req, { decisionOwner: e.target.value });
+                                }
+                              }}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs disabled:bg-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            <FileText className="w-3 h-3 inline me-1" />
+                            {t.meetingNotes}
+                          </label>
+                          <textarea
+                            rows={2}
+                            disabled={!canManageMeeting || isReadOnly}
+                            value={notesDraft}
+                            onChange={(e) => setNotesDraft(e.target.value)}
+                            onBlur={() => {
+                              if (notesDraft !== req.supportingNotes) {
+                                onUpdateDecision(req, { supportingNotes: notesDraft });
+                              }
+                            }}
+                            placeholder={t.notesPlaceholder}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs disabled:bg-slate-100"
+                          />
+                        </div>
+
+                        {/* Decision History & Convert to Action */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setShowHistory((h) => !h)}
+                            className="inline-flex items-center gap-1.5 text-slate-600 hover:text-[#0A2558] font-semibold"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            <span>
+                              {t.decisionHistory} ({req.decisionHistory.length})
+                            </span>
+                          </button>
+
+                          {canManageMeeting && !isReadOnly && onConvertDecisionToAction && (
+                            <button
+                              type="button"
+                              onClick={() => onConvertDecisionToAction(req)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#0A2558] font-semibold"
+                            >
+                              <ListTodo className="w-3.5 h-3.5" />
+                              {t.convertToAction}
+                            </button>
+                          )}
+                        </div>
+
+                        {showHistory && (
+                          <div className="space-y-2 pt-2">
+                            {req.decisionHistory.length === 0 ? (
+                              <div className="text-[11px] text-slate-500">
+                                {isAr ? "لا يوجد تغييرات مسجلة بعد." : "No decision changes recorded yet."}
+                              </div>
+                            ) : (
+                              req.decisionHistory.map((h) => (
+                                <div
+                                  key={h.id}
+                                  className="p-2.5 rounded-xl bg-white border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <div>
+                                    <span className="font-bold text-[#0A2558]">
+                                      {h.decidedByName}
+                                    </span>{" "}
+                                    <span className="text-slate-500">
+                                      {DECISION_META[h.previousDecision][lang]} →{" "}
+                                      <strong>{DECISION_META[h.newDecision][lang]}</strong>
+                                    </span>
+                                    {h.supportingNotes && (
+                                      <div className="text-slate-600 mt-0.5">
+                                        {h.supportingNotes}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <span className="text-slate-400">
+                                    {new Date(h.decidedAt).toLocaleString()}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step Action Footer (Complete Step & Continue) */}
+                  {!expandAll && st.idx < 4 && (
+                    <div className="no-print pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleCompleteStep(st.idx)}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0A2558] hover:bg-[#0F3E8C] text-white text-xs font-semibold shadow-sm transition"
+                      >
+                        <span>{t.completeAndContinue}</span>
+                        {isAr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </div>
-
-              {/* Live Meeting Notes */}
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-2">
-                  <MessageSquare className="w-3.5 h-3.5 text-[#0046B8]" />
-                  {t.meetingNotes}
-                </label>
-                <textarea
-                  rows={3}
-                  value={req.notes}
-                  onChange={(e) =>
-                    onUpdateRequirement(topic.id, req.id, { notes: e.target.value })
-                  }
-                  placeholder={t.notesPlaceholder}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-[#061838] placeholder-slate-400 focus:border-[#009CE6] focus:ring-2 focus:ring-[#009CE6]/20 outline-none"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Progressive Action Bar */}
-          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 no-print">
-            <div className="text-xs text-slate-500">
-              {revealedStep < 4
-                ? `${lang === "ar" ? "الخطوة القادمة:" : "Up next:"} ${
-                    t.stepLabels[revealedStep + 1]
-                  }`
-                : currentReqIdx < topic.requirements.length - 1
-                ? `${t.nextRequirement}: ${topic.requirements[currentReqIdx + 1].code}`
-                : t.nextTopic}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCompleteAndContinue}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0046B8] to-[#0077D6] hover:from-[#003a99] hover:to-[#0062b5] text-white font-bold px-5 py-2.5 text-sm shadow-md transition"
-            >
-              <span>
-                {revealedStep < 4
-                  ? t.completeAndContinue
-                  : currentReqIdx < topic.requirements.length - 1
-                  ? t.nextRequirement
-                  : t.nextTopic}
-              </span>
-              {isRtl ? (
-                <ChevronLeft className="w-4 h-4" />
-              ) : (
-                <ChevronRight className="w-4 h-4" />
               )}
-            </button>
-          </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bottom Requirement / Topic Navigation Bar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={() => {
+            if (reqIdx > 0) {
+              onSelectReq(topic.requirements[reqIdx - 1].id);
+            } else {
+              onPrevTopic();
+            }
+          }}
+          disabled={topicIndex === 0 && reqIdx === 0}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40"
+        >
+          {isAr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          <span>{isAr ? "السابق" : "Previous"}</span>
+        </button>
+
+        <div className="text-xs text-slate-500 font-medium">
+          {req.code} · {reqIdx + 1} / {topic.requirements.length}
         </div>
-      )}
+
+        <button
+          type="button"
+          onClick={() => {
+            if (reqIdx < topic.requirements.length - 1) {
+              onSelectReq(topic.requirements[reqIdx + 1].id);
+            } else {
+              onNextTopic();
+            }
+          }}
+          disabled={topicIndex >= totalTopics - 1 && reqIdx >= topic.requirements.length - 1}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0A2558] hover:bg-[#0F3E8C] text-white text-xs font-semibold shadow-sm disabled:opacity-40"
+        >
+          <span>
+            {reqIdx < topic.requirements.length - 1 ? t.nextRequirement : t.nextTopic}
+          </span>
+          {isAr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </button>
+      </div>
     </div>
   );
 }

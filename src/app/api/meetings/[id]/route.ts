@@ -1,46 +1,84 @@
-import { NextRequest, NextResponse } from "next/server";
-import { deleteMeetingById, getMeetingById, saveMeeting } from "@/lib/storage";
-import type { Meeting } from "@/types/meeting";
+import { NextResponse } from "next/server";
+import { requireMeetingAccess } from "@/lib/apiGuards";
+import {
+  deleteMeetingCascade,
+  recordParticipantHeartbeat,
+  resolveMeetingWorkspace,
+  updateMeetingRecord,
+} from "@/lib/v2Store";
+import type { MeetingRecord, MeetingStatus } from "@/types/meeting";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { id } = await context.params;
-  const meeting = await getMeetingById(id);
-  if (!meeting) {
-    return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
-  }
-  return NextResponse.json({ meeting });
+interface RouteContext {
+  params: Promise<{ id: string }>;
 }
 
-export async function PUT(
-  request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+const VALID_STATUSES: MeetingStatus[] = [
+  "draft",
+  "scheduled",
+  "in_progress",
+  "paused",
+  "completed",
+  "archived",
+];
+
+export async function GET(_request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  const guard = await requireMeetingAccess(id);
+  if (guard.error) return guard.error;
+
   try {
-    const { id } = await context.params;
-    const body = (await request.json()) as Meeting;
-    const saved = await saveMeeting({ ...body, id });
-    return NextResponse.json({ meeting: saved });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to update meeting" },
-      { status: 500 }
-    );
+    await recordParticipantHeartbeat(id, guard.user.id);
+    const workspace = await resolveMeetingWorkspace(id, guard.user);
+    if (!workspace) {
+      return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    return NextResponse.json(workspace);
+  } catch (error) {
+    console.error("GET /api/meetings/[id] error:", error);
+    return NextResponse.json({ error: "Failed to load meeting workspace" }, { status: 500 });
   }
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(request: Request, context: RouteContext) {
   const { id } = await context.params;
-  const deleted = await deleteMeetingById(id);
-  if (!deleted) {
-    return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+  const guard = await requireMeetingAccess(id, { hostOnly: true });
+  if (guard.error) return guard.error;
+
+  try {
+    const patch = (await request.json()) as Partial<MeetingRecord>;
+    if (patch.status && !VALID_STATUSES.includes(patch.status)) {
+      return NextResponse.json({ error: "Invalid meeting status" }, { status: 400 });
+    }
+    const updated = await updateMeetingRecord(id, patch, guard.user);
+    if (!updated) {
+      return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    return NextResponse.json({ meeting: updated });
+  } catch (error) {
+    console.error("PATCH /api/meetings/[id] error:", error);
+    return NextResponse.json({ error: "Failed to update meeting" }, { status: 500 });
   }
-  return NextResponse.json({ deleted: true });
+}
+
+export async function PUT(request: Request, context: RouteContext) {
+  return PATCH(request, context);
+}
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  const guard = await requireMeetingAccess(id, { hostOnly: true });
+  if (guard.error) return guard.error;
+
+  try {
+    const deleted = await deleteMeetingCascade(id);
+    if (!deleted) {
+      return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    return NextResponse.json({ deleted: true, id });
+  } catch (error) {
+    console.error("DELETE /api/meetings/[id] error:", error);
+    return NextResponse.json({ error: "Failed to delete meeting" }, { status: 500 });
+  }
 }

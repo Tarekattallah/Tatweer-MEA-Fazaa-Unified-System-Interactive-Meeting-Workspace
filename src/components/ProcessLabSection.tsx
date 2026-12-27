@@ -1,115 +1,146 @@
 "use client";
 
-import React from "react";
-import { GitBranch, ArrowRightLeft } from "lucide-react";
-import type { Lang, Meeting, Requirement } from "@/types/meeting";
+import React, { useMemo, useState } from "react";
+import { ExternalLink, GitBranch } from "lucide-react";
+import type { Lang, ResolvedAgendaTopic } from "@/types/meeting";
 import { pickText, UI_TEXT } from "@/lib/i18n";
-import { AnimatedWorkflow } from "./AnimatedWorkflow";
-import { BeforeAfterPanel } from "./BeforeAfterPanel";
+import AnimatedWorkflow from "@/components/AnimatedWorkflow";
+import BeforeAfterPanel from "@/components/BeforeAfterPanel";
+import type { NoteTargetContext } from "@/components/NoteTrigger";
 
 interface ProcessLabSectionProps {
-  meeting: Meeting;
+  agenda: ResolvedAgendaTopic[];
   lang: Lang;
-  editMode: boolean;
-  onUpdateRequirement: (
-    topicId: string,
-    reqId: string,
-    patch: Partial<Requirement>
-  ) => void;
+  noteCounts: Record<string, number>;
+  highlightedElementId?: string | null;
+  onOpenNote: (target: NoteTargetContext) => void;
+  onJumpToRequirement: (topicId: string, reqId: string) => void;
 }
 
-export function ProcessLabSection({
-  meeting,
+export default function ProcessLabSection({
+  agenda,
   lang,
-  editMode,
-  onUpdateRequirement,
+  noteCounts,
+  highlightedElementId,
+  onOpenNote,
+  onJumpToRequirement,
 }: ProcessLabSectionProps) {
   const t = UI_TEXT[lang];
+  const isAr = lang === "ar";
 
-  const visualItems = meeting.topics.flatMap((topic) =>
-    topic.requirements
-      .filter((r) => r.workflow.length > 0 || r.beforeAfter.length > 0)
-      .map((req) => ({ topic, req }))
+  const items = useMemo(
+    () =>
+      agenda.flatMap((tp) =>
+        tp.requirements
+          .filter((r) => (r.showWorkflow && r.workflow.length > 0) || (r.showBeforeAfter && r.beforeAfter.length > 0))
+          .map((req) => ({ topic: tp, req }))
+      ),
+    [agenda]
   );
 
+  const [selectedReqId, setSelectedReqId] = useState<string>(items[0]?.req.id || "");
+  const activeItem = items.find((i) => i.req.id === selectedReqId) || items[0];
+
+  if (!activeItem) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+        {t.noItems}
+      </div>
+    );
+  }
+
+  const trailPrefix = {
+    en: `${activeItem.topic.title.en} → ${activeItem.req.code}: ${activeItem.req.title.en}`,
+    ar: `${activeItem.topic.title.ar} ← ${activeItem.req.code}: ${activeItem.req.title.ar}`,
+  };
+
   return (
-    <div className="space-y-6 animate-reveal">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
-        <div className="flex items-center gap-2.5 mb-1">
-          <div className="h-9 w-9 rounded-xl bg-[#061838] text-[#E5B94B] flex items-center justify-center">
-            <GitBranch className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-xl font-extrabold text-[#061838]">{t.processLabTitle}</h2>
-            <p className="text-xs sm:text-sm text-slate-500">{t.processLabSubtitle}</p>
-          </div>
+    <div className="space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#1B6CD6]">
+          {isAr ? "مختبر مسارات العمل والعمليات" : "INTERACTIVE PROCESS & WORKFLOW LAB"}
+        </span>
+        <h2 className="text-xl sm:text-2xl font-bold text-[#0A2558] mt-0.5">
+          {t.processLabTitle}
+        </h2>
+        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t.processLabSubtitle}</p>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {items.map(({ req }) => (
+            <button
+              key={req.id}
+              type="button"
+              onClick={() => setSelectedReqId(req.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                activeItem.req.id === req.id
+                  ? "bg-[#0A2558] text-white border-[#0A2558]"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50"
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span className="font-mono font-bold">{req.code}</span>
+              <span className="truncate max-w-[200px]">{pickText(req.title, lang)}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {visualItems.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          {t.noItems}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <span className="font-mono text-xs font-bold text-[#1B6CD6]">
+              {activeItem.req.code} · {pickText(activeItem.topic.title, lang)}
+            </span>
+            <h3 className="text-lg font-bold text-[#0A2558]">
+              {pickText(activeItem.req.title, lang)}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => onJumpToRequirement(activeItem.topic.topicId, activeItem.req.id)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0A2558] text-xs font-semibold"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {isAr ? "فتح تفاصيل المتطلب" : "Open Requirement Details"}
+          </button>
         </div>
-      ) : (
-        <div className="space-y-6">
-          {visualItems.map(({ topic, req }) => (
-            <div
-              key={req.id}
-              className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-card space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="rounded bg-[#061838] text-[#E5B94B] px-2 py-0.5 text-[10px] font-bold">
-                      {req.code}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-500">
-                      {pickText(topic.title, lang)}
-                    </span>
-                  </div>
-                  <h3 className="text-base sm:text-lg font-extrabold text-[#061838]">
-                    {pickText(req.title, lang)}
-                  </h3>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1 text-[10px] font-extrabold uppercase">
-                  <ArrowRightLeft className="w-3 h-3" />
-                  {t.proposalBadge}
-                </span>
-              </div>
 
-              {req.workflow.length > 0 && (
-                <AnimatedWorkflow
-                  title={pickText(req.workflowTitle, lang) || undefined}
-                  steps={req.workflow}
-                  lang={lang}
-                  editMode={editMode}
-                  actors={meeting.configLists.actors}
-                  onChangeSteps={(steps) =>
-                    onUpdateRequirement(topic.id, req.id, {
-                      workflow: steps,
-                      showWorkflow: steps.length > 0,
-                    })
-                  }
-                />
-              )}
+        {activeItem.req.showWorkflow && activeItem.req.workflow.length > 0 && (
+          <AnimatedWorkflow
+            title={activeItem.req.workflowTitle}
+            steps={activeItem.req.workflow}
+            lang={lang}
+            highlightedElementId={highlightedElementId}
+            noteCounts={noteCounts}
+            onOpenNote={onOpenNote}
+            contextMeta={{
+              moduleId: activeItem.req.moduleId || activeItem.topic.moduleId,
+              topicId: activeItem.topic.topicId,
+              requirementId: activeItem.req.id,
+              trailPrefix,
+              diagramId: `${activeItem.req.id}-diagram`,
+              contentVersion: activeItem.req.version,
+            }}
+          />
+        )}
 
-              {req.beforeAfter.length > 0 && (
-                <BeforeAfterPanel
-                  items={req.beforeAfter}
-                  lang={lang}
-                  editMode={editMode}
-                  onChange={(items) =>
-                    onUpdateRequirement(topic.id, req.id, {
-                      beforeAfter: items,
-                      showBeforeAfter: items.length > 0,
-                    })
-                  }
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+        {activeItem.req.showBeforeAfter && activeItem.req.beforeAfter.length > 0 && (
+          <BeforeAfterPanel
+            items={activeItem.req.beforeAfter}
+            lang={lang}
+            highlightedElementId={highlightedElementId}
+            noteCounts={noteCounts}
+            onOpenNote={onOpenNote}
+            contextMeta={{
+              moduleId: activeItem.req.moduleId || activeItem.topic.moduleId,
+              topicId: activeItem.topic.topicId,
+              requirementId: activeItem.req.id,
+              trailPrefix,
+              contentVersion: activeItem.req.version,
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

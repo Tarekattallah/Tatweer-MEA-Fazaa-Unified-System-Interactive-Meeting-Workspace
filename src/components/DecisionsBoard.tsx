@@ -1,250 +1,325 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckSquare, Search, ExternalLink } from "lucide-react";
-import type { DecisionStatus, Lang, Meeting, Requirement } from "@/types/meeting";
-import { DECISION_META, pickText, UI_TEXT } from "@/lib/i18n";
+import React, { useMemo, useState } from "react";
+import { ExternalLink, History, ListTodo, Search } from "lucide-react";
+import type {
+  ConfigLists,
+  DecisionStatus,
+  DiscussionStatus,
+  Lang,
+  ResolvedAgendaTopic,
+  ResolvedRequirement,
+} from "@/types/meeting";
+import { DECISION_META, DISCUSSION_META, pickText, UI_TEXT } from "@/lib/i18n";
 
 interface DecisionsBoardProps {
-  meeting: Meeting;
+  agenda: ResolvedAgendaTopic[];
+  configLists: ConfigLists;
+  canManageMeeting: boolean;
+  isReadOnly: boolean;
   lang: Lang;
-  onUpdateRequirement: (
-    topicId: string,
-    reqId: string,
-    patch: Partial<Requirement>
-  ) => void;
+  onUpdateDecision: (
+    req: ResolvedRequirement,
+    patch: {
+      discussionStatus?: DiscussionStatus;
+      decision?: DecisionStatus;
+      targetPhase?: string;
+      decisionOwner?: string;
+      supportingNotes?: string;
+    }
+  ) => Promise<void>;
   onJumpToRequirement: (topicId: string, reqId: string) => void;
+  onConvertDecisionToAction: (req: ResolvedRequirement) => void;
 }
 
-const ALL_STATUSES: DecisionStatus[] = [
-  "approved",
-  "needs_clarification",
-  "deferred",
-  "rejected",
-  "pending",
-];
-
-export function DecisionsBoard({
-  meeting,
+export default function DecisionsBoard({
+  agenda,
+  configLists,
+  canManageMeeting,
+  isReadOnly,
   lang,
-  onUpdateRequirement,
+  onUpdateDecision,
   onJumpToRequirement,
+  onConvertDecisionToAction,
 }: DecisionsBoardProps) {
   const t = UI_TEXT[lang];
-  const [search, setSearch] = useState("");
+  const isAr = lang === "ar";
+  const [searchQ, setSearchQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
-  const rows = meeting.topics.flatMap((topic) =>
-    topic.requirements.map((req) => ({ topic, req }))
+  const flatRows = useMemo(
+    () =>
+      agenda.flatMap((tp) =>
+        tp.requirements.map((req) => ({
+          topic: tp,
+          req,
+        }))
+      ),
+    [agenda]
   );
 
-  const filtered = rows.filter(({ req, topic }) => {
-    if (statusFilter !== "all" && req.decision !== statusFilter) return false;
-    if (sourceFilter !== "all" && req.source !== sourceFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const hay = [
-        req.code,
-        req.title.en,
-        req.title.ar,
-        topic.title.en,
-        topic.title.ar,
-        req.source,
-        req.notes,
-        ...req.affectedModules,
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const counts = useMemo(() => {
+    const out: Record<DecisionStatus, number> = {
+      pending: 0,
+      approved: 0,
+      needs_clarification: 0,
+      deferred: 0,
+      rejected: 0,
+    };
+    flatRows.forEach(({ req }) => {
+      out[req.decision] = (out[req.decision] || 0) + 1;
+    });
+    return out;
+  }, [flatRows]);
+
+  const filtered = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return flatRows.filter(({ topic, req }) => {
+      if (statusFilter !== "all" && req.decision !== statusFilter) return false;
+      if (sourceFilter !== "all") {
+        const srcs = req.sources?.length ? req.sources : [req.source];
+        if (!srcs.includes(sourceFilter)) return false;
+      }
+      if (q) {
+        const hay = `${req.code} ${req.title.en} ${req.title.ar} ${topic.title.en} ${req.supportingNotes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [flatRows, searchQ, statusFilter, sourceFilter]);
 
   return (
-    <div className="space-y-5 animate-reveal">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-[#061838] text-[#E5B94B] flex items-center justify-center">
-              <CheckSquare className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-xl font-extrabold text-[#061838]">{t.decisionsTitle}</h2>
-              <p className="text-xs sm:text-sm text-slate-500">{t.decisionsSubtitle}</p>
-            </div>
-          </div>
-
-          {/* Quick count chips */}
-          <div className="flex flex-wrap gap-2">
-            {ALL_STATUSES.map((st) => {
-              const count = rows.filter((r) => r.req.decision === st).length;
-              const meta = DECISION_META[st];
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter((prev) => (prev === st ? "all" : st))}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${
-                    statusFilter === st ? `${meta.badgeClass} ring-2 ring-[#061838]/20` : meta.badgeClass
-                  }`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
-                  <span>{meta[lang]}</span>
-                  <span className="tabular-nums opacity-80">({count})</span>
-                </button>
-              );
-            })}
-          </div>
+    <div className="space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#1B6CD6]">
+            {isAr ? "لوحة القرارات وتقدم النقاش" : "OFFICIAL DECISIONS & DISCUSSION TRACKER"}
+          </span>
+          <h2 className="text-xl sm:text-2xl font-bold text-[#0A2558] mt-0.5">
+            {t.decisionsTitle}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t.decisionsSubtitle}</p>
         </div>
 
-        {/* Filter bar */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Status Summary Chips */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {(Object.keys(DECISION_META) as DecisionStatus[]).map((st) => {
+            const meta = DECISION_META[st];
+            const active = statusFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(active ? "all" : st)}
+                className={`p-3 rounded-xl border text-start transition ${
+                  active ? "border-[#0A2558] ring-2 ring-blue-100 bg-blue-50/40" : "border-slate-200 bg-slate-50/50 hover:bg-slate-50"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className={`w-2.5 h-2.5 rounded-full ${meta.dotClass}`} />
+                  <span className="text-lg font-extrabold text-[#0A2558]">{counts[st]}</span>
+                </div>
+                <div className="text-xs font-semibold text-slate-700 mt-1">{meta[lang]}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Filter Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
             <input
               type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
               placeholder={t.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 ps-9 pe-3 py-2 text-xs font-medium focus:bg-white focus:border-[#009CE6] outline-none"
+              className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 text-xs"
             />
           </div>
           <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
           >
-            <option value="all">{t.allSources}</option>
-            {meeting.configLists.sources.map((s) => (
-              <option key={s} value={s}>
-                {s}
+            <option value="all">{t.allStatuses}</option>
+            {(Object.keys(DECISION_META) as DecisionStatus[]).map((st) => (
+              <option key={st} value={st}>
+                {DECISION_META[st][lang]}
               </option>
             ))}
           </select>
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
           >
-            <option value="all">{t.allStatuses}</option>
-            {ALL_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {DECISION_META[st][lang]}
+            <option value="all">{t.allSources}</option>
+            {(configLists.sources || []).map((s) => (
+              <option key={s} value={s}>
+                {s}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* Decisions Table */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-start border-collapse">
-            <thead>
-              <tr className="bg-[#061838] text-white text-[11px] uppercase tracking-wider">
-                <th className="py-3 px-4 text-start font-bold">Code</th>
-                <th className="py-3 px-4 text-start font-bold">
-                  {lang === "ar" ? "المتطلب والمحور" : "Requirement & Topic"}
-                </th>
-                <th className="py-3 px-4 text-start font-bold">{t.source}</th>
-                <th className="py-3 px-4 text-start font-bold">{t.liveDecisionTitle}</th>
-                <th className="py-3 px-4 text-start font-bold">{t.targetPhase}</th>
-                <th className="py-3 px-4 text-start font-bold">{t.meetingNotes}</th>
-                <th className="py-3 px-3 text-center font-bold"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
-                    {t.noItems}
-                  </td>
-                </tr>
-              ) : (
-                filtered.map(({ topic, req }) => (
-                  <tr key={req.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-[#0046B8] whitespace-nowrap">
-                      {req.code}
-                    </td>
-                    <td className="py-3 px-4 min-w-[230px]">
-                      <div className="font-bold text-[#061838]">
-                        {pickText(req.title, lang)}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {pickText(topic.title, lang)} · {req.requirementType}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        {req.source}
+      {/* Responsive Decision Rows */}
+      <div className="space-y-3">
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+            {t.noItems}
+          </div>
+        ) : (
+          filtered.map(({ topic, req }) => {
+            const decMeta = DECISION_META[req.decision];
+            const discMeta = DISCUSSION_META[req.discussionStatus];
+            const showHist = expandedHistoryId === req.id;
+
+            return (
+              <div
+                key={req.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#0A2558] text-white">
+                        {req.code}
                       </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={req.decision}
-                        onChange={(e) =>
-                          onUpdateRequirement(topic.id, req.id, {
-                            decision: e.target.value as DecisionStatus,
-                            discussed: e.target.value !== "pending",
-                          })
-                        }
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                          DECISION_META[req.decision].badgeClass
-                        }`}
+                      <span className="text-[11px] text-slate-500">
+                        {pickText(topic.title, lang)}
+                      </span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${discMeta.badgeClass}`}>
+                        {discMeta[lang]}
+                      </span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${decMeta.badgeClass}`}>
+                        {decMeta[lang]}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onJumpToRequirement(topic.topicId, req.id)}
+                      className="text-start mt-1.5 inline-flex items-center gap-1.5 text-sm sm:text-base font-bold text-[#0A2558] hover:text-[#1B6CD6] hover:underline"
+                    >
+                      <span>{pickText(req.title, lang)}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  </div>
+
+                  {/* Quick Inline Decision Controls for Host/Admin */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      disabled={!canManageMeeting || isReadOnly}
+                      value={req.discussionStatus}
+                      onChange={(e) =>
+                        onUpdateDecision(req, {
+                          discussionStatus: e.target.value as DiscussionStatus,
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs bg-white disabled:bg-slate-100"
+                    >
+                      {(Object.keys(DISCUSSION_META) as DiscussionStatus[]).map((ds) => (
+                        <option key={ds} value={ds}>
+                          {DISCUSSION_META[ds][lang]}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      disabled={!canManageMeeting || isReadOnly}
+                      value={req.decision}
+                      onChange={(e) =>
+                        onUpdateDecision(req, { decision: e.target.value as DecisionStatus })
+                      }
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white disabled:bg-slate-100"
+                    >
+                      {(Object.keys(DECISION_META) as DecisionStatus[]).map((st) => (
+                        <option key={st} value={st}>
+                          {DECISION_META[st][lang]}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      disabled={!canManageMeeting || isReadOnly}
+                      value={req.targetPhase}
+                      onChange={(e) => onUpdateDecision(req, { targetPhase: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs bg-white disabled:bg-slate-100"
+                    >
+                      <option value="">{t.targetPhase}</option>
+                      {(configLists.phases || []).map((ph) => (
+                        <option key={ph} value={ph}>
+                          {ph}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {req.supportingNotes && (
+                  <p className="text-xs text-slate-600 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                    {req.supportingNotes}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>
+                      <strong>{t.decisionOwner}:</strong> {req.decisionOwner || "Joint"}
+                    </span>
+                    {req.decidedByName && (
+                      <span>
+                        <strong>{isAr ? "سُجِّل بواسطة" : "Decided by"}:</strong> {req.decidedByName}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedHistoryId(showHist ? null : req.id)}
+                      className="inline-flex items-center gap-1 text-[#0F3E8C] font-semibold hover:underline"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      {t.decisionHistory} ({req.decisionHistory.length})
+                    </button>
+                  </div>
+
+                  {canManageMeeting && !isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onConvertDecisionToAction(req)}
+                      className="inline-flex items-center gap-1 text-[#0A2558] font-semibold hover:underline"
+                    >
+                      <ListTodo className="w-3.5 h-3.5" />
+                      {t.convertToAction}
+                    </button>
+                  )}
+                </div>
+
+                {showHist && req.decisionHistory.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {req.decisionHistory.map((h) => (
+                      <div
+                        key={h.id}
+                        className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] flex flex-wrap justify-between gap-2"
                       >
-                        {ALL_STATUSES.map((st) => (
-                          <option key={st} value={st} className="bg-white text-slate-800">
-                            {DECISION_META[st][lang]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={req.targetPhase}
-                        onChange={(e) =>
-                          onUpdateRequirement(topic.id, req.id, {
-                            targetPhase: e.target.value,
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-                      >
-                        <option value="">—</option>
-                        {meeting.configLists.phases.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-4 min-w-[200px]">
-                      <input
-                        type="text"
-                        value={req.notes}
-                        onChange={(e) =>
-                          onUpdateRequirement(topic.id, req.id, { notes: e.target.value })
-                        }
-                        placeholder={lang === "ar" ? "إضافة ملاحظة..." : "Add note..."}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => onJumpToRequirement(topic.id, req.id)}
-                        className="p-1.5 rounded-lg text-[#0046B8] hover:bg-blue-50"
-                        title={lang === "ar" ? "فتح المتطلب" : "Open requirement"}
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                        <span>
+                          <strong>{h.decidedByName}</strong>:{" "}
+                          {DECISION_META[h.previousDecision][lang]} →{" "}
+                          <strong>{DECISION_META[h.newDecision][lang]}</strong>
+                        </span>
+                        <span className="text-slate-400">
+                          {new Date(h.decidedAt).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

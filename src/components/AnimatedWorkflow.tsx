@@ -1,359 +1,406 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Play,
+  ArrowLeft,
+  ArrowRight,
+  GitBranch,
+  Layers,
   Pause,
+  Play,
   RotateCcw,
+  SkipBack,
   SkipForward,
-  Plus,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  Sparkles,
-  CheckCircle2,
 } from "lucide-react";
-import type { Lang, WorkflowStep } from "@/types/meeting";
+import type { Lang, LocalizedText, WorkflowStep } from "@/types/meeting";
 import { pickText, UI_TEXT } from "@/lib/i18n";
+import NoteTrigger, { type NoteTargetContext } from "@/components/NoteTrigger";
 
 interface AnimatedWorkflowProps {
-  title?: string;
+  title?: LocalizedText;
   steps: WorkflowStep[];
   lang: Lang;
-  editMode: boolean;
-  actors: string[];
-  onChangeSteps?: (steps: WorkflowStep[]) => void;
+  presentationMode?: boolean;
+  externalStep?: number;
+  onStepChange?: (idx: number) => void;
+  highlightedElementId?: string | null;
+  noteCounts?: Record<string, number>;
+  onOpenNote?: (target: NoteTargetContext) => void;
+  contextMeta?: {
+    moduleId?: string;
+    topicId?: string;
+    requirementId?: string;
+    trailPrefix: LocalizedText;
+    diagramId: string;
+    contentVersion?: number;
+  };
+}
+
+interface RenderStage {
+  key: string;
+  parallelGroup?: string;
+  steps: Array<{ step: WorkflowStep; flatIndex: number }>;
 }
 
 const ACTOR_COLORS: Record<string, string> = {
-  "Beneficial Partner": "bg-sky-50 text-sky-800 border-sky-200",
-  "Merchant Partner": "bg-blue-50 text-blue-800 border-blue-200",
-  Member: "bg-teal-50 text-teal-800 border-teal-200",
-  KAM: "bg-indigo-50 text-indigo-800 border-indigo-200",
-  "Membership Team": "bg-cyan-50 text-cyan-800 border-cyan-200",
+  "Business User": "bg-blue-50 text-blue-800 border-blue-200",
+  "Business Admin": "bg-indigo-50 text-indigo-800 border-indigo-200",
+  "Tatweer Admin": "bg-slate-900 text-white border-slate-700",
+  KAM: "bg-sky-50 text-sky-800 border-sky-200",
+  "KAM Team": "bg-sky-50 text-sky-800 border-sky-200",
+  Partner: "bg-amber-50 text-amber-800 border-amber-200",
+  "Partner / Staff": "bg-amber-50 text-amber-800 border-amber-200",
+  Legal: "bg-purple-50 text-purple-800 border-purple-200",
   Finance: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Legal: "bg-amber-50 text-amber-800 border-amber-200",
-  "Management (L4)": "bg-purple-50 text-purple-800 border-purple-200",
-  "Executive / L5 Approver": "bg-rose-50 text-rose-800 border-rose-200",
-  "Elsa Workflow": "bg-violet-50 text-violet-800 border-violet-200",
-  "UAE PASS": "bg-emerald-50 text-emerald-900 border-emerald-300",
-  Firebase: "bg-orange-50 text-orange-800 border-orange-200",
-  "Fazaa Unified": "bg-slate-100 text-slate-800 border-slate-300",
-  "Website / App": "bg-sky-50 text-sky-900 border-sky-200",
+  "Payment Engine": "bg-teal-50 text-teal-800 border-teal-200",
+  "System (Automated)": "bg-cyan-50 text-cyan-800 border-cyan-200",
+  "External Entity": "bg-rose-50 text-rose-800 border-rose-200",
 };
 
-export function AnimatedWorkflow({
+export default function AnimatedWorkflow({
   title,
   steps,
   lang,
-  editMode,
-  actors,
-  onChangeSteps,
+  presentationMode = false,
+  externalStep,
+  onStepChange,
+  highlightedElementId,
+  noteCounts = {},
+  onOpenNote,
+  contextMeta,
 }: AnimatedWorkflowProps) {
   const t = UI_TEXT[lang];
-  const isRtl = lang === "ar";
-  const [activeIndex, setActiveIndex] = useState<number>(0);
-  const [playing, setPlaying] = useState<boolean>(false);
+  const isAr = lang === "ar";
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  // Respect prefers-reduced-motion
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
-    if (!playing || steps.length === 0) return;
-    const timer = setInterval(() => {
+    if (typeof externalStep === "number" && externalStep >= 0 && externalStep < steps.length) {
+      setActiveIndex(externalStep);
+    }
+  }, [externalStep, steps.length]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+    setIsPlaying(false);
+  }, [steps]);
+
+  useEffect(() => {
+    if (!isPlaying || steps.length <= 1) return;
+    const interval = setInterval(() => {
       setActiveIndex((prev) => {
         if (prev >= steps.length - 1) {
-          setPlaying(false);
+          setIsPlaying(false);
           return prev;
         }
-        return prev + 1;
+        const next = prev + 1;
+        onStepChange?.(next);
+        return next;
       });
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [playing, steps.length]);
+    }, prefersReducedMotion ? 2800 : 2100);
+    return () => clearInterval(interval);
+  }, [isPlaying, steps.length, onStepChange, prefersReducedMotion]);
 
-  useEffect(() => {
-    if (activeIndex >= steps.length && steps.length > 0) {
-      setActiveIndex(steps.length - 1);
-    }
-  }, [steps.length, activeIndex]);
+  // Group consecutive steps sharing the same parallelGroup into side-by-side stages (TASK 05.04)
+  const stages = useMemo<RenderStage[]>(() => {
+    const out: RenderStage[] = [];
+    steps.forEach((step, idx) => {
+      const prev = out[out.length - 1];
+      if (step.parallelGroup && prev && prev.parallelGroup === step.parallelGroup) {
+        prev.steps.push({ step, flatIndex: idx });
+      } else {
+        out.push({
+          key: step.parallelGroup ? `pg-${step.parallelGroup}-${idx}` : `s-${step.id}-${idx}`,
+          parallelGroup: step.parallelGroup,
+          steps: [{ step, flatIndex: idx }],
+        });
+      }
+    });
+    return out;
+  }, [steps]);
 
-  const handleStepNext = () => {
-    setPlaying(false);
-    setActiveIndex((prev) => (prev < steps.length - 1 ? prev + 1 : 0));
+  const setStep = (idx: number) => {
+    const clamped = Math.max(0, Math.min(steps.length - 1, idx));
+    setIsPlaying(false);
+    setActiveIndex(clamped);
+    onStepChange?.(clamped);
   };
 
-  const handleReset = () => {
-    setPlaying(false);
-    setActiveIndex(0);
-  };
+  if (!steps.length) return null;
 
-  const handleAddStep = () => {
-    if (!onChangeSteps) return;
-    const newStep: WorkflowStep = {
-      id: `wf-${Date.now()}`,
-      actor: actors[0] || "KAM",
-      system: "Fazaa Unified",
-      title: { en: "New Workflow Step", ar: "خطوة جديدة في المسار" },
-      description: {
-        en: "Describe the action performed in this step.",
-        ar: "اشرح الإجراء الذي يتم في هذه الخطوة.",
-      },
-      badge: { en: "Step", ar: "خطوة" },
-    };
-    onChangeSteps([...steps, newStep]);
-    setActiveIndex(steps.length);
-  };
-
-  const updateStep = (idx: number, patch: Partial<WorkflowStep>) => {
-    if (!onChangeSteps) return;
-    const next = steps.map((s, i) => (i === idx ? { ...s, ...patch } : s));
-    onChangeSteps(next);
-  };
-
-  const removeStep = (idx: number) => {
-    if (!onChangeSteps) return;
-    onChangeSteps(steps.filter((_, i) => i !== idx));
-  };
-
-  const moveStep = (idx: number, dir: -1 | 1) => {
-    if (!onChangeSteps) return;
-    const target = idx + dir;
-    if (target < 0 || target >= steps.length) return;
-    const copy = [...steps];
-    const [item] = copy.splice(idx, 1);
-    copy.splice(target, 0, item);
-    onChangeSteps(copy);
-  };
-
-  if (steps.length === 0 && !editMode) {
-    return null;
-  }
+  const diagramTarget: NoteTargetContext | null = contextMeta
+    ? {
+        moduleId: contextMeta.moduleId,
+        topicId: contextMeta.topicId,
+        requirementId: contextMeta.requirementId,
+        targetElementType: "diagram",
+        targetElementId: contextMeta.diagramId,
+        targetElementTitle: title || { en: "Process Workflow Diagram", ar: "مخطط مسار العمل" },
+        contextTrail: {
+          en: `${contextMeta.trailPrefix.en} → Workflow Diagram`,
+          ar: `${contextMeta.trailPrefix.ar} ← مخطط مسار العمل`,
+        },
+        contentVersion: contextMeta.contentVersion,
+      }
+    : null;
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-gradient-to-br from-white via-[#F9FBFD] to-[#F1F6FC] p-5 shadow-sm print-break-avoid">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-[#061838] text-[#E5B94B] flex items-center justify-center">
-            <Sparkles className="w-4 h-4" />
+    <div
+      id={contextMeta ? `el-${contextMeta.diagramId}` : undefined}
+      className={`rounded-2xl border bg-gradient-to-br from-slate-50 via-white to-blue-50/40 p-4 sm:p-5 transition ${
+        highlightedElementId && contextMeta?.diagramId === highlightedElementId
+          ? "border-[#1B6CD6] ring-4 ring-blue-200"
+          : "border-slate-200"
+      }`}
+    >
+      {/* Header & Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#1B6CD6]">
+            {t.workflowTitle}
           </div>
-          <div>
-            <h4 className="font-bold text-sm sm:text-base text-[#061838]">
-              {title || t.workflowTitle}
+          {title && (
+            <h4
+              className={`font-bold text-[#0A2558] mt-0.5 ${
+                presentationMode ? "text-lg" : "text-sm sm:text-base"
+              }`}
+            >
+              {pickText(title, lang)}
             </h4>
-            <p className="text-[11px] text-slate-500">
-              {steps.length > 0
-                ? `${Math.min(activeIndex + 1, steps.length)} / ${steps.length}`
-                : "0"}
-            </p>
-          </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 no-print">
-          {steps.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!playing && activeIndex >= steps.length - 1) setActiveIndex(0);
-                  setPlaying((p) => !p);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0046B8] hover:bg-[#003a99] text-white px-3 py-1.5 text-xs font-semibold transition"
-              >
-                {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {playing ? t.pauseFlow : t.playFlow}
-              </button>
-              <button
-                type="button"
-                onClick={handleStepNext}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1.5 text-xs font-semibold transition"
-              >
-                <SkipForward className="w-3.5 h-3.5" />
-                {t.stepNext}
-              </button>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 px-2.5 py-1.5 text-xs font-semibold transition"
-                title={t.resetFlow}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-          {editMode && onChangeSteps && (
-            <button
-              type="button"
-              onClick={handleAddStep}
-              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#0046B8] bg-blue-50/70 hover:bg-blue-100/70 text-[#0046B8] px-3 py-1.5 text-xs font-semibold transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {lang === "ar" ? "إضافة خطوة" : "Add Step"}
-            </button>
+        <div className="no-print flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setStep(activeIndex - 1)}
+            disabled={activeIndex === 0}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40"
+          >
+            <SkipBack className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t.stepPrev}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (activeIndex >= steps.length - 1) setActiveIndex(0);
+              setIsPlaying((p) => !p);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0A2558] hover:bg-[#0F3E8C] text-white text-xs font-semibold shadow-sm"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{isPlaying ? t.pauseFlow : t.playFlow}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStep(activeIndex + 1)}
+            disabled={activeIndex >= steps.length - 1}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40"
+          >
+            <span className="hidden sm:inline">{t.stepNext}</span>
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStep(0)}
+            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+            title={t.resetFlow}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          {diagramTarget && onOpenNote && (
+            <NoteTrigger
+              target={diagramTarget}
+              count={noteCounts[diagramTarget.targetElementId] || 0}
+              lang={lang}
+              onOpen={onOpenNote}
+              compact
+            />
           )}
         </div>
       </div>
 
-      {/* Visual Animated Pipeline */}
-      {steps.length > 0 && (
-        <div className="flex flex-col lg:flex-row lg:flex-wrap items-stretch gap-2">
-          {steps.map((step, idx) => {
-            const isCurrent = idx === activeIndex;
-            const isPassed = idx < activeIndex;
-            const actorTone =
-              ACTOR_COLORS[step.actor] || "bg-slate-100 text-slate-700 border-slate-200";
+      {/* Progress Strip */}
+      <div className="mb-4 flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-[#0A2558] to-[#00A8E8] transition-all duration-300 motion-reduce:transition-none"
+            style={{ width: `${((activeIndex + 1) / steps.length) * 100}%` }}
+          />
+        </div>
+        <span className="font-mono font-bold text-[#0A2558] shrink-0">
+          {activeIndex + 1} / {steps.length}
+        </span>
+      </div>
 
-            return (
-              <React.Fragment key={step.id}>
-                <div
-                  onClick={() => {
-                    setPlaying(false);
-                    setActiveIndex(idx);
-                  }}
-                  className={`flex-1 min-w-[205px] rounded-xl border p-3.5 cursor-pointer transition-all duration-300 relative ${
-                    isCurrent
-                      ? "border-[#009CE6] bg-white shadow-md scale-[1.01] workflow-node-active"
-                      : isPassed
-                      ? "border-emerald-200 bg-emerald-50/35"
-                      : "border-slate-200/80 bg-white/80 opacity-80 hover:opacity-100"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full border ${actorTone}`}
-                    >
-                      {isPassed && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                      <span>{step.actor}</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-slate-400 tabular-nums">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                  </div>
+      {/* Responsive Stages Flow (Supports Sequential, Parallel Lanes & Decision Branches) */}
+      <div className="flex flex-col lg:flex-row lg:flex-wrap items-stretch gap-3">
+        {stages.map((stage, sIdx) => {
+          const isParallel = stage.steps.length > 1;
+          const stageActive = stage.steps.some((x) => x.flatIndex === activeIndex);
+          const stageDone = stage.steps.every((x) => x.flatIndex < activeIndex);
 
-                  <div className="text-xs font-bold text-[#061838] mb-1">
-                    {pickText(step.title, lang)}
-                  </div>
-                  <p className="text-[11.5px] leading-relaxed text-slate-600">
-                    {pickText(step.description, lang)}
-                  </p>
-
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-medium text-slate-400 truncate">
-                      {step.system}
-                    </span>
-                    {step.badge && pickText(step.badge, lang) && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#061838]/5 text-[#0046B8]">
-                        {pickText(step.badge, lang)}
-                      </span>
-                    )}
-                  </div>
-
-                  {editMode && onChangeSteps && (
-                    <div
-                      className="mt-3 pt-2.5 border-t border-slate-100 space-y-1.5 no-print"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={step.actor}
-                          onChange={(e) => updateStep(idx, { actor: e.target.value })}
-                          className="flex-1 rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px]"
-                        >
-                          {Array.from(new Set([...actors, step.actor])).map((a) => (
-                            <option key={a} value={a}>
-                              {a}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => moveStep(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-1 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveStep(idx, 1)}
-                          disabled={idx === steps.length - 1}
-                          className="p-1 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeStep(idx)}
-                          className="p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        value={step.system}
-                        onChange={(e) => updateStep(idx, { system: e.target.value })}
-                        placeholder="System"
-                        className="w-full rounded border border-slate-200 px-2 py-1 text-[11px]"
-                      />
-                      <input
-                        type="text"
-                        value={step.title[lang]}
-                        onChange={(e) =>
-                          updateStep(idx, {
-                            title: { ...step.title, [lang]: e.target.value },
-                          })
-                        }
-                        placeholder={lang === "ar" ? "عنوان الخطوة" : "Step title"}
-                        className="w-full rounded border border-slate-200 px-2 py-1 text-[11px] font-semibold"
-                      />
-                      <textarea
-                        rows={2}
-                        value={step.description[lang]}
-                        onChange={(e) =>
-                          updateStep(idx, {
-                            description: { ...step.description, [lang]: e.target.value },
-                          })
-                        }
-                        placeholder={lang === "ar" ? "وصف الخطوة" : "Step description"}
-                        className="w-full rounded border border-slate-200 px-2 py-1 text-[11px]"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Animated Arrow between steps */}
-                {idx < steps.length - 1 && (
-                  <div className="flex items-center justify-center py-1 lg:py-0 lg:px-0.5 shrink-0">
-                    <svg
-                      className={`w-7 h-5 lg:w-8 lg:h-6 ${
-                        isRtl ? "rotate-90 lg:rotate-180" : "rotate-90 lg:rotate-0"
-                      }`}
-                      viewBox="0 0 36 20"
-                      fill="none"
-                    >
-                      <line
-                        x1="2"
-                        y1="10"
-                        x2="28"
-                        y2="10"
-                        stroke={idx < activeIndex ? "#0D9488" : idx === activeIndex ? "#009CE6" : "#CBD5E1"}
-                        strokeWidth="2.4"
-                        className={idx === activeIndex ? "workflow-arrow-active" : ""}
-                      />
-                      <polyline
-                        points="23,4 30,10 23,16"
-                        stroke={idx < activeIndex ? "#0D9488" : idx === activeIndex ? "#009CE6" : "#CBD5E1"}
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        fill="none"
-                      />
-                    </svg>
+          return (
+            <React.Fragment key={stage.key}>
+              <div
+                className={`flex-1 min-w-[210px] ${
+                  isParallel
+                    ? "rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/40 p-2.5 space-y-2"
+                    : "flex flex-col"
+                }`}
+              >
+                {isParallel && (
+                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-bold">
+                    <Layers className="w-3 h-3" />
+                    <span>{isAr ? "مسار موافقة متوازي" : "Parallel Approval Path"}</span>
                   </div>
                 )}
-              </React.Fragment>
-            );
-          })}
-        </div>
-      )}
+
+                <div className={isParallel ? "grid grid-cols-1 sm:grid-cols-2 gap-2" : "flex-1 flex flex-col"}>
+                  {stage.steps.map(({ step, flatIndex }) => {
+                    const isCurrent = flatIndex === activeIndex;
+                    const isVisited = flatIndex < activeIndex;
+                    const stepElementId = contextMeta
+                      ? `${contextMeta.requirementId || "wf"}-wf-${step.id}`
+                      : `wf-${step.id}`;
+                    const isDeepHighlighted = highlightedElementId === stepElementId;
+                    const actorBadge =
+                      ACTOR_COLORS[step.actor] || "bg-slate-100 text-slate-700 border-slate-200";
+
+                    const stepNoteTarget: NoteTargetContext | null = contextMeta
+                      ? {
+                          moduleId: contextMeta.moduleId,
+                          topicId: contextMeta.topicId,
+                          requirementId: contextMeta.requirementId,
+                          targetElementType: "workflow_step",
+                          targetElementId: stepElementId,
+                          targetElementTitle: step.title,
+                          contextTrail: {
+                            en: `${contextMeta.trailPrefix.en} → Workflow Step ${flatIndex + 1}: ${step.title.en}`,
+                            ar: `${contextMeta.trailPrefix.ar} ← خطوة ${flatIndex + 1}: ${step.title.ar}`,
+                          },
+                          contentVersion: contextMeta.contentVersion,
+                        }
+                      : null;
+
+                    return (
+                      <div
+                        key={step.id}
+                        id={`el-${stepElementId}`}
+                        onClick={() => setStep(flatIndex)}
+                        className={`cursor-pointer rounded-xl border p-3.5 flex flex-col justify-between transition-all duration-300 motion-reduce:transition-none ${
+                          isDeepHighlighted
+                            ? "bg-blue-50 border-[#1B6CD6] ring-4 ring-blue-200"
+                            : isCurrent
+                            ? "bg-white border-[#1B6CD6] shadow-md ring-2 ring-[#1B6CD6]/25 scale-[1.01] motion-reduce:scale-100"
+                            : isVisited
+                            ? "bg-emerald-50/40 border-emerald-200"
+                            : "bg-white/90 border-slate-200 hover:border-slate-300"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span
+                              className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                                isCurrent
+                                  ? "bg-[#1B6CD6] text-white"
+                                  : isVisited
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {flatIndex + 1}
+                            </span>
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border truncate ${actorBadge}`}
+                              >
+                                {step.actor}
+                              </span>
+                              {stepNoteTarget && onOpenNote && (
+                                <NoteTrigger
+                                  target={stepNoteTarget}
+                                  count={noteCounts[stepElementId] || 0}
+                                  lang={lang}
+                                  onOpen={onOpenNote}
+                                  compact
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          <div
+                            className={`font-bold text-[#0A2558] ${
+                              presentationMode ? "text-base" : "text-xs sm:text-sm"
+                            }`}
+                          >
+                            {pickText(step.title, lang)}
+                          </div>
+                          <p
+                            className={`text-slate-600 mt-1 leading-relaxed ${
+                              presentationMode ? "text-sm" : "text-xs"
+                            }`}
+                          >
+                            {pickText(step.description, lang)}
+                          </p>
+                        </div>
+
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            {step.system}
+                          </span>
+                          {step.badge && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#0F3E8C]">
+                              {pickText(step.badge, lang)}
+                            </span>
+                          )}
+                        </div>
+
+                        {step.branchLabel && (
+                          <div className="mt-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                            <GitBranch className="w-3 h-3 shrink-0" />
+                            <span>{pickText(step.branchLabel, lang)}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Animated Connector Arrow between Stages */}
+              {sIdx < stages.length - 1 && (
+                <div className="hidden lg:flex items-center justify-center shrink-0 px-0.5">
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center border transition ${
+                      stageActive || stageDone
+                        ? "bg-[#1B6CD6] text-white border-[#1B6CD6] animate-pulse motion-reduce:animate-none"
+                        : "bg-white text-slate-400 border-slate-200"
+                    }`}
+                  >
+                    {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                  </div>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
     </div>
   );
 }
