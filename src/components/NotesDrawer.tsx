@@ -104,7 +104,22 @@ export default function NotesDrawer({
     return notes.filter((n) => {
       if (n.targetElementId !== target.targetElementId) return false;
       if (!q) return true;
-      return (
+      const formatStamp = (iso?: string) => {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
+        weekday: "short",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
         n.content.toLowerCase().includes(q) ||
         n.authorName.toLowerCase().includes(q) ||
         n.category.toLowerCase().includes(q)
@@ -155,6 +170,21 @@ export default function NotesDrawer({
     if (v === "personal") return <Lock className="w-3.5 h-3.5" />;
     if (v === "host_shared") return <Eye className="w-3.5 h-3.5" />;
     return <Users className="w-3.5 h-3.5" />;
+  };
+
+  const formatStamp = (iso?: string) => {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
+        weekday: "short",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
   };
 
   return (
@@ -306,7 +336,22 @@ export default function NotesDrawer({
               const catMeta = NOTE_CATEGORY_META[note.category];
               const visMeta = NOTE_VISIBILITY_META[note.visibility];
 
-              return (
+              const formatStamp = (iso?: string) => {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
+        weekday: "short",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
                 <div
                   key={note.id}
                   className={`p-3.5 rounded-xl bg-white border transition ${
@@ -329,8 +374,16 @@ export default function NotesDrawer({
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(note.createdAt).toLocaleString()}
+                        <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold">
+                            {isAr ? `الزيارة v${note.visitVersion || 1}` : `Visit v${note.visitVersion || 1}`}
+                          </span>
+                          <span>{formatStamp(note.visitStartedAt || note.createdAt)}</span>
+                          {(note.noteVersion || 1) > 1 && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                              {isAr ? `تعديل #${note.noteVersion}` : `Edit v${note.noteVersion}`}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -401,9 +454,30 @@ export default function NotesDrawer({
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-2.5 text-xs sm:text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                      {note.content}
-                    </p>
+                    <>
+                      <p className="mt-2.5 text-xs sm:text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                        {note.content}
+                      </p>
+                      {note.revisions && note.revisions.length > 0 && (
+                        <details className="mt-2 text-[11px] text-slate-500 bg-slate-50 rounded-lg p-2 border border-slate-200/70">
+                          <summary className="cursor-pointer font-semibold text-slate-600">
+                            {isAr
+                              ? `الإصدارات السابقة للملاحظة (${note.revisions.length})`
+                              : `Previous Note Versions (${note.revisions.length})`}
+                          </summary>
+                          <div className="mt-1.5 space-y-1.5">
+                            {note.revisions.map((rev, rIdx) => (
+                              <div key={rIdx} className="pt-1 border-t border-slate-200/70">
+                                <div className="text-[10px] font-bold text-slate-500">
+                                  v{rev.version} · {formatStamp(rev.editedAt)}
+                                </div>
+                                <div className="text-slate-600">{rev.content}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </>
                   )}
 
                   {note.resolved && (

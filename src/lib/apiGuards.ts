@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { getSessionUserId, toPublicUser } from "@/lib/auth";
+import { getSessionPayload, toPublicUser } from "@/lib/auth";
 import { findUserById, isUserAuthorizedForMeeting } from "@/lib/v2Store";
 import type { PublicUser, UserRole } from "@/types/meeting";
 
 export async function getAuthenticatedUser(): Promise<PublicUser | null> {
-  const uid = await getSessionUserId();
-  if (!uid) return null;
-  const user = await findUserById(uid);
+  const payload = await getSessionPayload();
+  if (!payload?.uid) return null;
+  const user = await findUserById(payload.uid);
   if (!user) return null;
-  return toPublicUser(user);
+  return toPublicUser(user, payload.visit);
 }
 
 export async function requireUser(): Promise<

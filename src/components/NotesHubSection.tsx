@@ -37,6 +37,7 @@ type HubTab =
   | "my_notes"
   | "all_notes"
   | "by_participant"
+  | "by_version"
   | "by_topic"
   | "unresolved_questions"
   | "action_items";
@@ -74,6 +75,28 @@ export default function NotesHubSection({
   const [filterTopicId, setFilterTopicId] = useState<string>("all");
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [filterAuthorId, setFilterAuthorId] = useState<string>("all");
+  const [filterVersion, setFilterVersion] = useState<string>("all");
+
+  const availableVersions = useMemo(() => {
+    const set = new Set<number>();
+    notes.forEach((n) => set.add(n.visitVersion || 1));
+    return Array.from(set).sort((a, b) => a - b);
+  }, [notes]);
+
+  const formatStamp = (iso?: string) => {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
+        weekday: "short",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
 
   // Build lookup sets so we can detect orphaned/removed elements (TASK 04.03)
   const validTopicIds = useMemo(() => new Set(agenda.map((a) => a.topicId)), [agenda]);
@@ -101,6 +124,7 @@ export default function NotesHubSection({
       if (filterTopicId !== "all" && n.topicId !== filterTopicId) return false;
       if (filterCategory !== "all" && n.category !== filterCategory) return false;
       if (filterAuthorId !== "all" && n.authorUserId !== filterAuthorId) return false;
+      if (filterVersion !== "all" && String(n.visitVersion || 1) !== filterVersion) return false;
       if (q) {
         const trail = `${n.contextTrail.en} ${n.contextTrail.ar}`.toLowerCase();
         if (
@@ -113,7 +137,7 @@ export default function NotesHubSection({
       }
       return true;
     });
-  }, [notes, activeTab, currentUser.id, filterTopicId, filterCategory, filterAuthorId, searchQ]);
+  }, [notes, activeTab, currentUser.id, filterTopicId, filterCategory, filterAuthorId, filterVersion, searchQ]);
 
   const isOrphaned = (n: ContextualNote): boolean => {
     if (n.requirementId && !validReqIds.has(n.requirementId)) return true;
@@ -152,8 +176,20 @@ export default function NotesHubSection({
               <div className="text-sm font-bold text-slate-900 truncate">
                 {note.authorName}
               </div>
-              <div className="text-[11px] text-slate-400">
-                {new Date(note.createdAt).toLocaleString()}
+              <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold text-[10px]">
+                  {isAr ? `الزيارة v${note.visitVersion || 1}` : `Visit v${note.visitVersion || 1}`}
+                </span>
+                <span>
+                  {isAr ? "دخول:" : "Session:"} {formatStamp(note.visitStartedAt || note.createdAt)}
+                </span>
+                <span>·</span>
+                <span>{formatStamp(note.createdAt)}</span>
+                {(note.noteVersion || 1) > 1 && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    {isAr ? `تعديل v${note.noteVersion}` : `Edit v${note.noteVersion}`}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -246,6 +282,12 @@ export default function NotesHubSection({
       icon: <Users className="w-3.5 h-3.5" />,
     },
     {
+      id: "by_version",
+      label: isAr ? "حسب الإصدار / الزيارة" : "By Visit Version",
+      count: availableVersions.length,
+      icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+    },
+    {
       id: "by_topic",
       label: t.notesByTopic,
       count: agenda.length,
@@ -275,6 +317,20 @@ export default function NotesHubSection({
     });
     return Array.from(map.entries());
   }, [filteredNotes]);
+
+  const groupedByVersion = useMemo(() => {
+    const map = new Map<string, ContextualNote[]>();
+    filteredNotes.forEach((n) => {
+      const v = n.visitVersion || 1;
+      const stamp = formatStamp(n.visitStartedAt || n.createdAt);
+      const key = `${n.authorName} — ${isAr ? `الزيارة v${v}` : `Visit v${v}`} (${stamp})`;
+      const list = map.get(key) || [];
+      list.push(n);
+      map.set(key, list);
+    });
+    return Array.from(map.entries());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredNotes, isAr]);
 
   const groupedByTopic = useMemo(() => {
     const topicTitleMap = new Map(agenda.map((a) => [a.topicId, pickText(a.title, lang)]));
@@ -390,7 +446,7 @@ export default function NotesHubSection({
 
       {/* Filters (hidden on Action Items tab) */}
       {activeTab !== "action_items" && (
-        <div className="no-print bg-white rounded-2xl border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="no-print bg-white rounded-2xl border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
             <input
@@ -434,6 +490,18 @@ export default function NotesHubSection({
             {authors.map(([uid, name]) => (
               <option key={uid} value={uid}>
                 {name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filterVersion}
+            onChange={(e) => setFilterVersion(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+          >
+            <option value="all">{isAr ? "كل الإصدارات / الزيارات" : "All Visit Versions"}</option>
+            {availableVersions.map((v) => (
+              <option key={v} value={String(v)}>
+                {isAr ? `الزيارة v${v}` : `Visit v${v}`}
               </option>
             ))}
           </select>
@@ -508,6 +576,28 @@ export default function NotesHubSection({
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {authorNotes.map(renderNoteCard)}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeTab === "by_version" ? (
+        <div className="space-y-5">
+          {groupedByVersion.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              {t.noItems}
+            </div>
+          ) : (
+            groupedByVersion.map(([versionLabel, verNotes]) => (
+              <div key={versionLabel} className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[#0A2558]">{versionLabel}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-semibold">
+                    {verNotes.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {verNotes.map(renderNoteCard)}
                 </div>
               </div>
             ))

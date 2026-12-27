@@ -51,21 +51,18 @@ Copy `.env.example` to `.env.local`:
 | --- | --- | --- |
 | `MONGODB_URI` | Optional (Recommended for Prod) | MongoDB Atlas connection string. If omitted, the app runs seamlessly with atomic local JSON persistence at `data/v2-store.local.json`. |
 | `MONGODB_DB` | Optional | Target MongoDB database name (default: `fazaa_meeting_workspace`). |
+| `ADMIN_EMAIL` | **Recommended** | Administrator login email (default: `admin@tatweer.com`). Only Admin can edit content, agendas, and official decisions. |
+| `ADMIN_PASSWORD` | **Recommended** | Administrator login password (default: `Tatweer@2026!`). |
+| `ADMIN_NAME` | Optional | Display name for the Administrator account (default: `Tatweer Admin`). |
 | `SESSION_SECRET` | **Required in Production** | High-entropy random secret used to sign `HttpOnly` HMAC-SHA256 session cookies. |
 | `NEXT_PUBLIC_APP_URL` | Optional | Public base URL (e.g. `https://your-app.vercel.app`) for invitation links. |
 
 ---
 
-## Demo Accounts (Seeded Automatically)
+## Access Model
 
-All demo accounts share password: **`Fazaa@2026!`**
-
-| Role | Email | Capabilities |
-| --- | --- | --- |
-| Administrator | `admin@tatweer.example` | Master Library CRUD, User Roles, All Meetings |
-| Presenter / Host | `host@tatweer.example` | Agenda Builder, Live Presentation, Decisions, Invites |
-| Participant 1 | `ahmed@fazaa.example` | Scoped Agenda, Follow Presenter, Personal/Shared Notes |
-| Participant 2 | `sara@fazaa.example` | Scoped Agenda, Independent View, Personal/Shared Notes |
+- **Administrator (Email + Password):** Full control over Master Library, Agenda Builder, Live Presentation, Official Decisions, Action Items, and User Management. Default credentials: `admin@tatweer.com` / `Tatweer@2026!` (override anytime via `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env.local`).
+- **Participants (Name Only + Automatic Visit Versioning):** Any other user enters only their **Name**. The server automatically captures the exact entry **date and time** and assigns a **Visit Version (`v1`, `v2`, `v3`...)** to every note they create. Returning later with the same name automatically starts the next version while preserving all previous visit versions and note edit revisions.
 
 ---
 

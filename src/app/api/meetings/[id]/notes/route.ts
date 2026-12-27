@@ -81,11 +81,16 @@ export async function POST(request: Request, context: RouteContext) {
 
     const note = await createContextualNote({
       meetingId: id,
-      // Always bind to authenticated user identity (EPIC 02 TASK 02.01)
+      // Always bind to authenticated user identity + visit session version & timestamp
       authorUserId: guard.user.id,
       authorName: guard.user.fullName,
       authorInitials: guard.user.initials,
       authorRole: guard.user.role,
+      visitSessionId: guard.user.currentVisit?.sessionId,
+      visitVersion: guard.user.currentVisit?.visitVersion || 1,
+      visitStartedAt: guard.user.currentVisit?.joinedAt || new Date().toISOString(),
+      noteVersion: 1,
+      revisions: [],
       moduleId: body.moduleId,
       topicId: body.topicId,
       requirementId: body.requirementId,

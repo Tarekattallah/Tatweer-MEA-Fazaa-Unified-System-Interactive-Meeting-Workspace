@@ -441,7 +441,18 @@ export default function MeetingSummarySection({
                   <ul className="space-y-1.5 text-xs">
                     {authorNotes.map((n) => (
                       <li key={n.id} className="flex flex-col gap-0.5">
-                        <span className="text-slate-800">• {n.content}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                            v{n.visitVersion || 1}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {new Date(n.visitStartedAt || n.createdAt).toLocaleString(
+                              isAr ? "ar-EG" : "en-GB",
+                              { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }
+                            )}
+                          </span>
+                          <span className="text-slate-800">• {n.content}</span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => onDeepLinkNote(n)}

@@ -10,7 +10,7 @@ export async function GET() {
   const guard = await requireRoles(["admin", "presenter"]);
   if (guard.error) return guard.error;
   const users = await listUsers();
-  return NextResponse.json({ users: users.map(toPublicUser) });
+  return NextResponse.json({ users: users.map((u) => toPublicUser(u)) });
 }
 
 export async function POST(request: Request) {

@@ -316,6 +316,33 @@ export async function findUserByEmail(email: string): Promise<User | null> {
   return (await readLocalStore()).users.find((u) => u.email.toLowerCase() === norm) ?? null;
 }
 
+export async function findParticipantByName(fullName: string): Promise<User | null> {
+  const norm = fullName.trim().replace(/\s+/g, " ").toLowerCase();
+  const all = await listUsers();
+  return (
+    all.find(
+      (u) =>
+        u.role === "participant" &&
+        u.fullName.trim().replace(/\s+/g, " ").toLowerCase() === norm
+    ) ?? null
+  );
+}
+
+export async function listActiveMeetingsForGuestJoin(): Promise<MeetingRecord[]> {
+  let all: MeetingRecord[] = [];
+  if (await useMongo()) {
+    const db = await getMongoDb();
+    const docs = await db.collection(COLS.meetings).find({}).sort({ updatedAt: -1 }).toArray();
+    all = docs.map((d) => stripId<MeetingRecord>(d as Record<string, unknown>));
+  } else {
+    all = [...(await readLocalStore()).meetings].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
+  }
+  const active = all.filter((m) => m.status === "in_progress" || m.status === "scheduled");
+  return active.length > 0 ? active : all.slice(0, 1);
+}
+
 export async function upsertUser(user: User): Promise<User> {
   const normalized: User = {
     ...user,
@@ -1052,9 +1079,22 @@ export async function updateContextualNote(
     if (!isAuthor && !(onlyResolve && isHost)) {
       return { error: "Only the note author can edit this note", status: 403 };
     }
+    const contentChanged =
+      patch.content !== undefined && patch.content.trim() !== existing.content.trim();
+    const nextRevisions = [...(existing.revisions || [])];
+    if (contentChanged) {
+      nextRevisions.unshift({
+        version: existing.noteVersion || 1,
+        content: existing.content,
+        editedAt: existing.updatedAt,
+        visitVersion: existing.visitVersion,
+      });
+    }
     const updated: ContextualNote = {
       ...existing,
       ...patch,
+      noteVersion: contentChanged ? (existing.noteVersion || 1) + 1 : existing.noteVersion || 1,
+      revisions: nextRevisions,
       resolvedAt: patch.resolved ? now : patch.resolved === false ? undefined : existing.resolvedAt,
       resolvedBy: patch.resolved ? user.fullName : patch.resolved === false ? undefined : existing.resolvedBy,
       updatedAt: now,
@@ -1075,7 +1115,20 @@ export async function updateContextualNote(
     if (!isAuthor && !(onlyResolve && isHost)) {
       return { error: "Only the note author can edit this note", status: 403 };
     }
+    const contentChanged =
+      patch.content !== undefined && patch.content.trim() !== existing.content.trim();
+    const nextRevisions = [...(existing.revisions || [])];
+    if (contentChanged) {
+      nextRevisions.unshift({
+        version: existing.noteVersion || 1,
+        content: existing.content,
+        editedAt: existing.updatedAt,
+        visitVersion: existing.visitVersion,
+      });
+    }
     Object.assign(existing, patch, {
+      noteVersion: contentChanged ? (existing.noteVersion || 1) + 1 : existing.noteVersion || 1,
+      revisions: nextRevisions,
       resolvedAt: patch.resolved ? now : patch.resolved === false ? undefined : existing.resolvedAt,
       resolvedBy: patch.resolved ? user.fullName : patch.resolved === false ? undefined : existing.resolvedBy,
       updatedAt: now,

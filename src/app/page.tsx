@@ -1018,11 +1018,26 @@ export default function FazaaWorkspacePage() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold text-white truncate">{user.fullName}</div>
-            <span
-              className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full border ${ROLE_META[user.role].badgeClass}`}
-            >
-              {ROLE_META[user.role][lang]}
-            </span>
+            <div className="flex flex-wrap items-center gap-1 mt-0.5">
+              <span
+                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${ROLE_META[user.role].badgeClass}`}
+              >
+                {ROLE_META[user.role][lang]}
+              </span>
+              {user.currentVisit && (
+                <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-300/40 text-indigo-100">
+                  v{user.currentVisit.visitVersion}
+                </span>
+              )}
+            </div>
+            {user.currentVisit && (
+              <div className="text-[9px] text-blue-200/70 mt-0.5 truncate">
+                {new Date(user.currentVisit.joinedAt).toLocaleString(
+                  isAr ? "ar-EG" : "en-GB",
+                  { weekday: "short", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }
+                )}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center justify-between gap-2 text-[10px] text-blue-200/70">

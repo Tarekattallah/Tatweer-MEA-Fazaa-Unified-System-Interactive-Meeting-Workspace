@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Fazaa — Interactive Meeting Workspace | Tatweer MEA",
+  title: "Tatweer | Fazaa — Interactive Meeting Workspace",
   description:
     "Executive bilingual interactive meeting agenda, requirements review, animated process flows, and live decision workspace for Fazaa Unified System.",
+  icons: {
+    icon: [{ url: "/tatweer-favicon.svg", type: "image/svg+xml" }],
+    shortcut: [{ url: "/tatweer-favicon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/tatweer-favicon.svg", type: "image/svg+xml" }],
+  },
 };
 
 export default function RootLayout({
@@ -15,6 +20,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="icon" type="image/svg+xml" href="/tatweer-favicon.svg" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

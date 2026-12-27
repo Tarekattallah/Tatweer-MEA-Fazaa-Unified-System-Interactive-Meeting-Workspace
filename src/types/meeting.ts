@@ -10,6 +10,12 @@ export interface LocalizedText {
 // ================================
 export type UserRole = "admin" | "presenter" | "participant";
 
+export interface VisitSession {
+  sessionId: string;
+  visitVersion: number;
+  joinedAt: string;
+}
+
 export interface User {
   id: string;
   fullName: string;
@@ -18,6 +24,9 @@ export interface User {
   initials: string;
   avatarColor: string;
   passwordHash?: string; // never sent to client
+  visitCount?: number;
+  visitSessions?: VisitSession[];
+  currentVisit?: VisitSession;
   createdAt: string;
   updatedAt: string;
 }
@@ -209,6 +218,13 @@ export type NoteCategory =
 
 export type NoteVisibility = "personal" | "host_shared" | "all_participants";
 
+export interface NoteRevision {
+  version: number;
+  content: string;
+  editedAt: string;
+  visitVersion?: number;
+}
+
 export interface ContextualNote {
   id: string;
   meetingId: string;
@@ -216,6 +232,13 @@ export interface ContextualNote {
   authorName: string;
   authorInitials: string;
   authorRole: UserRole;
+  /** Participant visit session tracking so returning participants create distinct versions (v1, v2, v3...) */
+  visitSessionId?: string;
+  visitVersion?: number;
+  visitStartedAt?: string;
+  /** Edit revision version of this individual note */
+  noteVersion?: number;
+  revisions?: NoteRevision[];
   moduleId?: string;
   topicId?: string;
   requirementId?: string;

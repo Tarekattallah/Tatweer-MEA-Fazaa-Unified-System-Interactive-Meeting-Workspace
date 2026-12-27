@@ -47,6 +47,10 @@ export function exportNotesToExcel(params: {
     "Note ID": n.id,
     Author: n.authorName,
     Role: n.authorRole,
+    "Visit Version": `v${n.visitVersion || 1}`,
+    "Visit Entry Date & Time": formatDate(n.visitStartedAt || n.createdAt),
+    "Note Edit Version": `v${n.noteVersion || 1}`,
+    "Previous Versions": n.revisions?.length || 0,
     Category: NOTE_CATEGORY_META[n.category]?.[lang] || n.category,
     Visibility: NOTE_VISIBILITY_META[n.visibility]?.[lang] || n.visibility,
     Topic: n.topicId ? topicMap.get(n.topicId) || n.topicId : "General",
@@ -54,8 +58,8 @@ export function exportNotesToExcel(params: {
     "Element / Context": pickText(n.contextTrail, lang),
     Note: n.content,
     Resolved: n.resolved ? "Yes" : "No",
-    "Created At": formatDate(n.createdAt),
-    "Updated At": formatDate(n.updatedAt),
+    "Note Created At": formatDate(n.createdAt),
+    "Note Updated At": formatDate(n.updatedAt),
   });
 
   if (scope === "action_items") {

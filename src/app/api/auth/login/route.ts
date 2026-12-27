@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie, toPublicUser, verifyPassword } from "@/lib/auth";
-import { findUserByEmail } from "@/lib/v2Store";
+import {
+  computeInitials,
+  getConfiguredAdminCredentials,
+  hashPassword,
+  setSessionCookie,
+  toPublicUser,
+  verifyPassword,
+} from "@/lib/auth";
+import { findUserByEmail, upsertUser } from "@/lib/v2Store";
+import type { User } from "@/types/meeting";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +23,32 @@ export async function POST(request: Request) {
         { error: "Email and password are required" },
         { status: 400 }
       );
+    }
+
+    const adminCfg = getConfiguredAdminCredentials();
+
+    // Support configured ADMIN_EMAIL + ADMIN_PASSWORD directly (always authoritative for owner/admin!)
+    if (email === adminCfg.email && password === adminCfg.password) {
+      let adminUser = await findUserByEmail(adminCfg.email);
+      const now = new Date().toISOString();
+      if (!adminUser) {
+        const created: User = {
+          id: "usr-admin-owner",
+          fullName: adminCfg.fullName,
+          email: adminCfg.email,
+          role: "admin",
+          initials: computeInitials(adminCfg.fullName),
+          avatarColor: "#0A2558",
+          passwordHash: hashPassword(adminCfg.password),
+          createdAt: now,
+          updatedAt: now,
+        };
+        adminUser = await upsertUser(created);
+      } else if (adminUser.role !== "admin") {
+        adminUser = await upsertUser({ ...adminUser, role: "admin" });
+      }
+      await setSessionCookie(adminUser);
+      return NextResponse.json({ user: toPublicUser(adminUser) });
     }
 
     const user = await findUserByEmail(email);

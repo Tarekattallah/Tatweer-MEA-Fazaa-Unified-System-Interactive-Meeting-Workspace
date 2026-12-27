@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import type { PublicUser, User, UserRole } from "@/types/meeting";
+import type { PublicUser, User, UserRole, VisitSession } from "@/types/meeting";
 
 const SESSION_COOKIE = "fazaa_ws_session";
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7; // 7 days
@@ -10,6 +10,18 @@ function getSecret(): string {
     process.env.SESSION_SECRET?.trim() ||
     "fazaa-tatweer-dev-session-secret-change-in-production-2026"
   );
+}
+
+export function getConfiguredAdminCredentials(): {
+  email: string;
+  password: string;
+  fullName: string;
+} {
+  return {
+    email: (process.env.ADMIN_EMAIL || "admin@tatweer.com").trim().toLowerCase(),
+    password: process.env.ADMIN_PASSWORD || "Tatweer@2026!",
+    fullName: (process.env.ADMIN_NAME || "Tatweer Admin").trim(),
+  };
 }
 
 export function hashPassword(password: string): string {
@@ -27,7 +39,7 @@ export function verifyPassword(password: string, storedHash?: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-export function toPublicUser(user: User): PublicUser {
+export function toPublicUser(user: User, currentVisit?: VisitSession): PublicUser {
   return {
     id: user.id,
     fullName: user.fullName,
@@ -35,6 +47,9 @@ export function toPublicUser(user: User): PublicUser {
     role: user.role,
     initials: user.initials,
     avatarColor: user.avatarColor,
+    visitCount: user.visitCount,
+    visitSessions: user.visitSessions,
+    currentVisit: currentVisit || user.currentVisit,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -47,17 +62,22 @@ export function computeInitials(fullName: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-interface SessionPayload {
+export interface SessionPayload {
   uid: string;
   role: UserRole;
   exp: number;
+  visit?: VisitSession;
 }
 
-export function signSessionToken(user: Pick<User, "id" | "role">): string {
+export function signSessionToken(
+  user: Pick<User, "id" | "role">,
+  visit?: VisitSession
+): string {
   const payload: SessionPayload = {
     uid: user.id,
     role: user.role,
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC,
+    ...(visit ? { visit } : {}),
   };
   const body = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
   const sig = crypto
@@ -92,15 +112,22 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
   }
 }
 
-export async function getSessionUserId(): Promise<string | null> {
+export async function getSessionPayload(): Promise<SessionPayload | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
-  const payload = verifySessionToken(token);
+  return verifySessionToken(token);
+}
+
+export async function getSessionUserId(): Promise<string | null> {
+  const payload = await getSessionPayload();
   return payload?.uid ?? null;
 }
 
-export async function setSessionCookie(user: Pick<User, "id" | "role">): Promise<void> {
-  const token = signSessionToken(user);
+export async function setSessionCookie(
+  user: Pick<User, "id" | "role">,
+  visit?: VisitSession
+): Promise<void> {
+  const token = signSessionToken(user, visit);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,

@@ -1,18 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
+  CalendarClock,
   Globe,
-  KeyRound,
-  LogIn,
+  History,
+  Lock,
+  MessageSquarePlus,
   ShieldCheck,
-  Sparkles,
-  UserPlus,
-  Users,
+  UserCheck,
 } from "lucide-react";
 import type { Lang, PublicUser } from "@/types/meeting";
-import { ROLE_META } from "@/lib/i18n";
+import { TatweerLogo } from "@/components/TatweerLogo";
 
 interface AuthGateProps {
   lang: Lang;
@@ -22,41 +22,6 @@ interface AuthGateProps {
   inviteTitle?: string;
 }
 
-const DEMO_ACCOUNTS = [
-  {
-    email: "admin@tatweer.example",
-    labelEn: "Administrator",
-    labelAr: "مدير النظام",
-    descEn: "Master Library + All Meetings + User Roles",
-    descAr: "المكتبة المركزية + كل الاجتماعات + إدارة المستخدمين",
-    role: "admin" as const,
-  },
-  {
-    email: "host@tatweer.example",
-    labelEn: "Presenter / Host",
-    labelAr: "المُقدِّم / المضيف",
-    descEn: "Agenda Builder + Live Presentation + Decisions",
-    descAr: "تصميم الأجندة + التحكم بالعرض + تسجيل القرارات",
-    role: "presenter" as const,
-  },
-  {
-    email: "ahmed@fazaa.example",
-    labelEn: "Participant (Ahmed)",
-    labelAr: "مشارك (أحمد)",
-    descEn: "Scoped Agenda + Follow Presenter + Personal/Shared Notes",
-    descAr: "أجندة الاجتماع فقط + متابعة العرض + ملاحظات سياقية",
-    role: "participant" as const,
-  },
-  {
-    email: "sara@fazaa.example",
-    labelEn: "Participant (Sara)",
-    labelAr: "مشاركة (سارة)",
-    descEn: "Independent Navigation + Contextual Notes",
-    descAr: "تصفّح مستقل + ملاحظات سياقية خاصة ومشتركة",
-    role: "participant" as const,
-  },
-];
-
 export default function AuthGate({
   lang,
   onToggleLang,
@@ -64,47 +29,55 @@ export default function AuthGate({
   inviteToken,
   inviteTitle,
 }: AuthGateProps) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"participant" | "admin">("participant");
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("host@tatweer.example");
-  const [password, setPassword] = useState("Fazaa@2026!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nowLabel, setNowLabel] = useState("");
 
   const isAr = lang === "ar";
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setNowLabel(
+        now.toLocaleString(isAr ? "ar-EG" : "en-GB", {
+          weekday: "short",
+          year: "numeric",
+          month: "short",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      );
+    };
+    updateClock();
+    const id = setInterval(updateClock, 15000);
+    return () => clearInterval(id);
+  }, [isAr]);
+
+  const handleParticipantEnter = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (fullName.trim().length < 2) {
+      setError(isAr ? "من فضلك اكتب اسمك (حرفين على الأقل)" : "Please enter your name (at least 2 characters)");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload =
-        mode === "login"
-          ? { email, password }
-          : { fullName, email, password, inviteToken };
-
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/auth/guest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ fullName: fullName.trim(), inviteToken }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || (isAr ? "فشل تسجيل الدخول" : "Authentication failed"));
+        setError(data.error || (isAr ? "تعذّر الدخول للاجتماع" : "Unable to join meeting"));
         return;
       }
-
-      let joinedMeetingId: string | undefined = data.joinedMeetingId;
-      if (mode === "login" && inviteToken) {
-        const joinRes = await fetch(`/api/invite/${inviteToken}`, { method: "POST" });
-        if (joinRes.ok) {
-          const joinData = await joinRes.json();
-          joinedMeetingId = joinData.meetingId;
-        }
-      }
-
-      onAuthenticated(data.user, joinedMeetingId);
+      onAuthenticated(data.user, data.joinedMeetingId);
     } catch {
       setError(isAr ? "تعذّر الاتصال بالخادم" : "Unable to reach server");
     } finally {
@@ -112,23 +85,25 @@ export default function AuthGate({
     }
   };
 
-  const quickLogin = async (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword("Fazaa@2026!");
-    setMode("login");
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: demoEmail, password: "Fazaa@2026!" }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Sign-in failed");
+        setError(
+          data.error ||
+            (isAr ? "البريد الإلكتروني أو كلمة المرور غير صحيحة" : "Invalid email or password")
+        );
         return;
       }
+
       let joinedMeetingId: string | undefined;
       if (inviteToken) {
         const joinRes = await fetch(`/api/invite/${inviteToken}`, { method: "POST" });
@@ -137,6 +112,7 @@ export default function AuthGate({
           joinedMeetingId = joinData.meetingId;
         }
       }
+
       onAuthenticated(data.user, joinedMeetingId);
     } catch {
       setError(isAr ? "تعذّر الاتصال بالخادم" : "Unable to reach server");
@@ -148,27 +124,15 @@ export default function AuthGate({
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className="min-h-screen bg-[#071936] text-white flex flex-col justify-between p-4 sm:p-8"
+      className="min-h-screen bg-[#061838] text-white flex flex-col justify-between p-4 sm:p-8"
       style={{
         backgroundImage:
-          "radial-gradient(circle at 12% 18%, rgba(27, 108, 214, 0.34), transparent 46%), radial-gradient(circle at 86% 82%, rgba(229, 185, 75, 0.16), transparent 45%)",
+          "radial-gradient(circle at 14% 18%, rgba(0, 82, 204, 0.38), transparent 46%), radial-gradient(circle at 86% 82%, rgba(229, 185, 75, 0.18), transparent 45%)",
       }}
     >
       {/* Top Bar */}
       <div className="max-w-5xl w-full mx-auto flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1B6CD6] to-[#00A8E8] flex items-center justify-center font-extrabold text-lg shadow-lg shadow-blue-900/40">
-            T
-          </div>
-          <div>
-            <div className="text-xs font-extrabold tracking-[0.22em] text-[#E5B94B]">
-              TATWEER
-            </div>
-            <div className="text-xs text-blue-200/80">
-              {isAr ? "مساحة اجتماعات نظام فزعة الموحّد" : "FAZAA UNIFIED SYSTEM · MEETING WORKSPACE"}
-            </div>
-          </div>
-        </div>
+        <TatweerLogo />
         <button
           type="button"
           onClick={onToggleLang}
@@ -179,10 +143,10 @@ export default function AuthGate({
         </button>
       </div>
 
-      {/* Main Card */}
+      {/* Main Centered Layout */}
       <div className="max-w-5xl w-full mx-auto my-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Form */}
-        <div className="lg:col-span-6 bg-white text-slate-900 rounded-2xl shadow-2xl p-6 sm:p-8 flex flex-col justify-between">
+        {/* Main Entry Card */}
+        <div className="lg:col-span-7 bg-white text-slate-900 rounded-2xl shadow-2xl p-6 sm:p-8 flex flex-col justify-between">
           <div>
             {inviteTitle && (
               <div className="mb-5 p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900">
@@ -193,201 +157,247 @@ export default function AuthGate({
               </div>
             )}
 
-            <div className="flex items-center gap-2 mb-5 p-1 bg-slate-100 rounded-xl">
+            {/* Mode Switcher: Participant (Name Only) vs Admin (Email & Password) */}
+            <div className="flex items-center gap-2 mb-6 p-1 bg-slate-100 rounded-xl">
               <button
                 type="button"
                 onClick={() => {
-                  setMode("login");
+                  setMode("participant");
                   setError(null);
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition ${
-                  mode === "login"
-                    ? "bg-[#0A2558] text-white shadow-sm"
+                className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition ${
+                  mode === "participant"
+                    ? "bg-[#061838] text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <LogIn className="w-4 h-4" />
-                {isAr ? "تسجيل الدخول" : "Sign In"}
+                <UserCheck className="w-4 h-4" />
+                {isAr ? "دخول مشارك (بالاسم فقط)" : "Participant Entry (Name Only)"}
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setMode("register");
-                  setEmail("");
-                  setPassword("");
+                  setMode("admin");
                   setError(null);
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition ${
-                  mode === "register"
-                    ? "bg-[#0A2558] text-white shadow-sm"
+                className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition ${
+                  mode === "admin"
+                    ? "bg-[#061838] text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <UserPlus className="w-4 h-4" />
-                {isAr ? "حساب مشارك جديد" : "Join as Participant"}
+                <Lock className="w-4 h-4" />
+                {isAr ? "دخول الإدارة / المضيف" : "Admin Sign-In"}
               </button>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold text-[#0A2558]">
-              {mode === "login"
-                ? isAr
-                  ? "الدخول إلى مساحة الاجتماع التفاعلية"
-                  : "Sign in to Fazaa Meeting Workspace"
-                : isAr
-                ? "إنشاء حساب مشارك"
-                : "Create a Participant Account"}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1.5">
-              {isAr
-                ? "ترتبط جميع الملاحظات والقرارات بهويتك الموثّقة وبصلاحيات دورك داخل الاجتماع."
-                : "All contextual notes, visibility controls, and decisions are bound to your authenticated identity."}
-            </p>
+            {mode === "participant" ? (
+              <>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#061838]">
+                  {isAr
+                    ? "مرحباً بك في اجتماع نظام فزعة"
+                    : "Join Fazaa Interactive Meeting"}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
+                  {isAr
+                    ? "اكتب اسمك فقط للدخول ومشاهدة الأجندة وإضافة ملاحظاتك. يقوم النظام تلقائياً بتسجيل اليوم والساعة وإصدار نسخة جديدة (v1, v2...) مع كل زيارة."
+                    : "Enter your name to view the meeting agenda and add contextual notes. The system automatically stamps the date, time, and visit version (v1, v2...) on every note."}
+                </p>
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              {mode === "register" && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isAr ? "الاسم الكامل" : "Full Name"}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder={isAr ? "مثال: أحمد المنصوري" : "e.g. Ahmed Al-Mansoori"}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B6CD6]"
-                  />
-                </div>
-              )}
+                {/* Live Captured Day & Time Pill */}
+                {nowLabel && (
+                  <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-[#0A2558] text-xs font-semibold">
+                    <CalendarClock className="w-4 h-4 text-[#0052CC]" />
+                    <span>
+                      {isAr ? "وقت الدخول الذي سيتم تسجيله:" : "Session Date & Time:"}{" "}
+                      <strong>{nowLabel}</strong>
+                    </span>
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {isAr ? "البريد الإلكتروني" : "Email Address"}
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B6CD6]"
-                />
-              </div>
+                <form onSubmit={handleParticipantEnter} className="mt-5 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      {isAr ? "الاسم الكامل" : "Your Full Name"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      autoFocus
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder={
+                        isAr ? "مثال: أحمد المنصوري" : "e.g. Ahmed Al-Mansoori"
+                      }
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {isAr ? "كلمة المرور" : "Password"}
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B6CD6]"
-                />
-              </div>
+                  {error && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                      {error}
+                    </div>
+                  )}
 
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-                  {error}
-                </div>
-              )}
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0052CC] hover:bg-[#061838] text-white font-bold text-sm shadow-md transition disabled:opacity-60"
+                  >
+                    {busy
+                      ? isAr
+                        ? "جاري الدخول وتسجيل الجلسة..."
+                        : "Starting Visit Session..."
+                      : isAr
+                      ? "دخول الاجتماع وإضافة الملاحظات"
+                      : "Enter Meeting Workspace"}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            ) : (
+              <>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#061838]">
+                  {isAr ? "تسجيل دخول الإدارة والمضيف" : "Administrator Sign-In"}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
+                  {isAr
+                    ? "هذا الدخول مخصص لمسؤول النظام فقط لتعديل المحتوى والأجندة وإدارة العرض وتسجيل القرارات الرسمية."
+                    : "Restricted to the workspace administrator for editing content, building agendas, controlling presentations, and recording official decisions."}
+                </p>
 
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0A2558] hover:bg-[#0F3E8C] text-white font-semibold text-sm shadow-md transition disabled:opacity-60"
-              >
-                {busy
-                  ? isAr
-                    ? "جاري التحقق..."
-                    : "Authenticating..."
-                  : mode === "login"
-                  ? isAr
-                    ? "دخول إلى مساحة العمل"
-                    : "Enter Workspace"
-                  : isAr
-                  ? "إنشاء الحساب والانضمام"
-                  : "Create Account & Join"}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+                <form onSubmit={handleAdminLogin} className="mt-5 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      {isAr ? "البريد الإلكتروني للإدارة" : "Admin Email"}
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="admin@tatweer.com"
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      {isAr ? "كلمة المرور" : "Password"}
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
+                    />
+                  </div>
+
+                  {error && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                      {error}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#061838] hover:bg-[#0F3E8C] text-white font-bold text-sm shadow-md transition disabled:opacity-60"
+                  >
+                    {busy
+                      ? isAr
+                        ? "جاري التحقق..."
+                        : "Signing In..."
+                      : isAr
+                      ? "دخول بصلاحيات الإدارة الكاملة"
+                      : "Sign In as Administrator"}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            )}
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
+          <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
               {isAr
-                ? "جلسات موقّعة ومحمية بصلاحيات الأدوار وعزل بيانات كل اجتماع."
-                : "Signed HttpOnly sessions with server-enforced RBAC and meeting-level isolation."}
+                ? "التعديل وإدارة الاجتماع مقصوران على حساب الإدارة، والمشاركون يتصفحون الأجندة ويضيفون ملاحظاتهم بإصدارات مؤرّخة."
+                : "Editing & meeting controls are restricted to Admin; participants browse the scoped agenda and record versioned notes."}
             </span>
           </div>
         </div>
 
-        {/* Right Quick Role Demo Panel */}
-        <div className="lg:col-span-6 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E5B94B]/20 border border-[#E5B94B]/40 text-[#E5B94B] text-[11px] font-bold">
-              <Sparkles className="w-3.5 h-3.5" />
-              {isAr ? "تجربة الأدوار مباشرة (V2)" : "QUICK ROLE ACCESS (DEMO ACCOUNTS)"}
+        {/* Right Info Panel explaining Visit Versioning */}
+        <div className="lg:col-span-5 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+          <div className="space-y-5">
+            <div>
+              <span className="inline-block text-[10px] font-extrabold tracking-[0.18em] uppercase px-2.5 py-1 rounded-full bg-[#E5B94B]/20 border border-[#E5B94B]/40 text-[#E5B94B]">
+                {isAr ? "نظام الإصدارات التلقائي للملاحظات" : "VERSIONED PARTICIPANT FEEDBACK"}
+              </span>
+              <h2 className="text-lg sm:text-xl font-bold mt-3 text-white">
+                {isAr
+                  ? "كيف يعمل تسجيل الزيارات والملاحظات؟"
+                  : "How Visit Versioning Works"}
+              </h2>
             </div>
-            <h2 className="text-lg sm:text-xl font-bold mt-3 text-white">
-              {isAr
-                ? "جرّب مساحة الاجتماع بصلاحيات مختلفة"
-                : "Test Role-Based Access & Live Collaboration"}
-            </h2>
-            <p className="text-xs sm:text-sm text-blue-100/80 mt-1">
-              {isAr
-                ? "اضغط على أي دور للدخول الفوري (كلمة المرور الموحّدة للتجربة: Fazaa@2026!)."
-                : "Click any role below for one-click sign-in (demo password: Fazaa@2026!)."}
-            </p>
 
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const roleMeta = ROLE_META[acc.role];
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => quickLogin(acc.email)}
-                    className="text-start p-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 transition group disabled:opacity-60"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${roleMeta.badgeClass}`}
-                      >
-                        {isAr ? acc.labelAr : acc.labelEn}
-                      </span>
-                      <KeyRound className="w-3.5 h-3.5 text-blue-200/70 group-hover:text-[#E5B94B] transition" />
-                    </div>
-                    <div className="text-xs font-mono text-white/90 mt-2 truncate">
-                      {acc.email}
-                    </div>
-                    <div className="text-[11px] text-blue-100/75 mt-1 leading-relaxed">
-                      {isAr ? acc.descAr : acc.descEn}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-3.5 text-xs sm:text-sm text-blue-100/85">
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+                <CalendarClock className="w-5 h-5 text-[#009CE6] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-white">
+                    {isAr ? "توثيق تلقائي لليوم والساعة" : "Automatic Day & Time Stamp"}
+                  </div>
+                  <p className="text-xs text-blue-100/75 mt-0.5">
+                    {isAr
+                      ? "بمجرد كتابة اسمك، يسجل النظام التاريخ والوقت الدقيق ويربطه بكل ملاحظة أو سؤال تضيفه."
+                      : "Entering your name automatically captures the exact date and hour and attaches it to every note you post."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+                <History className="w-5 h-5 text-[#E5B94B] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-white">
+                    {isAr ? "تعدد الإصدارات عند العودة (v1, v2, v3)" : "Multi-Version Return Visits (v1, v2, v3)"}
+                  </div>
+                  <p className="text-xs text-blue-100/75 mt-0.5">
+                    {isAr
+                      ? "إذا دخلت مرة أخرى لاحقاً بنفس الاسم لإضافة تعليقات جديدة، ينشئ النظام إصداراً جديداً (v2, v3...) مع الاحتفاظ بجميع ملاحظاتك السابقة."
+                      : "Returning later with the same name creates a new Visit Version (v2, v3...) while preserving all earlier notes and edit history."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+                <MessageSquarePlus className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-white">
+                    {isAr ? "ملاحظات سياقية على كل عنصر" : "Contextual Notes Everywhere"}
+                  </div>
+                  <p className="text-xs text-blue-100/75 mt-0.5">
+                    {isAr
+                      ? "أضف ملاحظاتك مباشرة على أي متطلب أو خطوة مسار عمل أو سؤال قرار بدون مقاطعة العرض."
+                      : "Attach notes directly to any requirement, workflow step, or decision question without interrupting the presentation."}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-white/10 flex items-center gap-2.5 text-xs text-blue-100/80">
-            <Users className="w-4 h-4 text-[#00A8E8] shrink-0" />
-            <span>
-              {isAr
-                ? "يمكنك فتح نافذتين بحساب المضيف وحساب مشارك لاختبار المزامنة الحية والملاحظات السياقية."
-                : "Tip: Open two browser windows (Host + Participant) to test live presenter sync and note visibility."}
-            </span>
+          <div className="mt-6 pt-4 border-t border-white/10 text-[11px] text-blue-200/70">
+            Tatweer MEA · Fazaa Unified System — Interactive Meeting Workspace
           </div>
         </div>
       </div>
 
-      <div className="max-w-5xl w-full mx-auto text-center text-[11px] text-blue-200/60">
-        Tatweer MEA · Fazaa Unified System — Collaborative Meeting Workspace V2
+      <div className="max-w-5xl w-full mx-auto text-center text-[11px] text-blue-200/50">
+        © Tatweer AI &amp; Digital Transformation
       </div>
     </div>
   );
