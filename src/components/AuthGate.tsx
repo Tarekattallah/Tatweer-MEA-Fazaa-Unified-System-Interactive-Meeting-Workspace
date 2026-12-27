@@ -127,15 +127,17 @@ export default function AuthGate({
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className="min-h-screen bg-[#061838] text-white flex flex-col justify-between p-4 sm:p-8"
+      className="min-h-screen bg-[#061436] text-white flex flex-col justify-between p-4 sm:p-6 lg:p-8"
       style={{
         backgroundImage:
-          "radial-gradient(circle at 14% 18%, rgba(0, 82, 204, 0.38), transparent 46%), radial-gradient(circle at 86% 82%, rgba(229, 185, 75, 0.18), transparent 45%)",
+          "radial-gradient(circle at 22% 50%, rgba(0, 82, 204, 0.24), transparent 48%), radial-gradient(circle at 86% 82%, rgba(229, 185, 75, 0.14), transparent 44%)",
       }}
     >
-      {/* Top Bar */}
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between gap-3">
-        <TatweerLogo />
+      {/* Top Bar — hide small Tatweer logo on desktop (lg+) to avoid duplication with 3D hero */}
+      <div className="max-w-7xl w-full mx-auto px-2 sm:px-6 flex items-center justify-between lg:justify-end gap-3">
+        <div className="lg:hidden">
+          <TatweerLogo />
+        </div>
         <button
           type="button"
           onClick={onToggleLang}
@@ -146,10 +148,32 @@ export default function AuthGate({
         </button>
       </div>
 
-      {/* Main Centered Layout */}
-      <div className="max-w-5xl w-full mx-auto my-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Main Entry Card */}
-        <div className="lg:col-span-7 bg-white text-slate-900 rounded-2xl shadow-2xl p-6 sm:p-8 flex flex-col justify-between">
+      {/* Main Responsive Two-Zone Layout */}
+      <div className="max-w-7xl mx-auto w-full my-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-2 sm:px-6">
+        {/* Left Zone: Spinning 3D Tatweer Hero Logo */}
+        <div className="lg:col-span-5 flex flex-col items-center justify-center text-center">
+          <video
+            src="/videos/tatweer-logo-3d.mp4"
+            poster="/images/tatweer-logo-3d-poster.png"
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="w-full max-w-[260px] sm:max-w-[320px] lg:max-w-[420px] aspect-square object-contain pointer-events-none select-none"
+            style={{
+              maskImage: "radial-gradient(circle, black 55%, transparent 82%)",
+              WebkitMaskImage: "radial-gradient(circle, black 55%, transparent 82%)",
+            }}
+          />
+          <p className="mt-2 tracking-[0.22em] text-xs text-slate-300/80 uppercase font-medium">
+            AI &amp; DIGITAL TRANSFORMATION
+          </p>
+        </div>
+
+        {/* Right Zone: Two Existing Cards Side-by-Side */}
+        <div className="lg:col-span-7 grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
+          {/* Main Entry Card */}
+          <div className="md:col-span-7 bg-white text-slate-900 rounded-2xl shadow-2xl p-5 sm:p-6 flex flex-col justify-between">
           <div>
             {inviteTitle && (
               <div className="mb-5 p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900">
@@ -344,8 +368,8 @@ export default function AuthGate({
           </div>
         </div>
 
-        {/* Right Info Panel explaining Visit Versioning */}
-        <div className="lg:col-span-5 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+          {/* Right Info Panel explaining Visit Versioning */}
+          <div className="md:col-span-5 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
           <div className="space-y-5">
             <div>
               <span className="inline-block text-[10px] font-extrabold tracking-[0.18em] uppercase px-2.5 py-1 rounded-full bg-[#E5B94B]/20 border border-[#E5B94B]/40 text-[#E5B94B]">
@@ -406,10 +430,11 @@ export default function AuthGate({
           <div className="mt-6 pt-4 border-t border-white/10 text-[11px] text-blue-200/70">
             Tatweer MEA · Fazaa Unified System — Interactive Meeting Workspace
           </div>
+          </div>
         </div>
       </div>
 
-      <div className="max-w-5xl w-full mx-auto text-center text-[11px] text-blue-200/50">
+      <div className="max-w-7xl w-full mx-auto text-center text-[11px] text-blue-200/50">
         © Tatweer AI &amp; Digital Transformation
       </div>
     </div>
