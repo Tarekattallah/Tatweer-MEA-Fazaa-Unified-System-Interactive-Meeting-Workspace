@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Lang, PublicUser } from "@/types/meeting";
 import { TatweerLogo } from "@/components/TatweerLogo";
+import TatweerLogo3DTilt from "@/components/TatweerLogo3DTilt";
 
 interface AuthGateProps {
   lang: Lang;
@@ -149,25 +150,10 @@ export default function AuthGate({
       </div>
 
       {/* Main Responsive Two-Zone Layout */}
-      <div className="max-w-7xl mx-auto w-full my-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-2 sm:px-6">
-        {/* Left Zone: Spinning 3D Tatweer Hero Logo */}
-        <div className="lg:col-span-5 flex flex-col items-center justify-center text-center">
-          <video
-            src="/videos/tatweer-logo-3d.mp4"
-            poster="/images/tatweer-logo-3d-poster.png"
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="w-full max-w-[260px] sm:max-w-[320px] lg:max-w-[420px] aspect-square object-contain pointer-events-none select-none"
-            style={{
-              maskImage: "radial-gradient(circle, black 55%, transparent 82%)",
-              WebkitMaskImage: "radial-gradient(circle, black 55%, transparent 82%)",
-            }}
-          />
-          <p className="mt-2 tracking-[0.22em] text-xs text-slate-300/80 uppercase font-medium">
-            AI &amp; DIGITAL TRANSFORMATION
-          </p>
+      <div className="max-w-7xl mx-auto w-full my-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-6">
+        {/* Left Zone: Interactive CSS 3D Floating & Mouse-Tilt Tatweer Hero Logo */}
+        <div className="lg:col-span-5 flex flex-col items-center justify-center">
+          <TatweerLogo3DTilt />
         </div>
 
         {/* Right Zone: Two Existing Cards Side-by-Side */}

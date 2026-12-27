@@ -82,12 +82,28 @@ body {
   animation: pulseRing 1.9s ease-in-out infinite;
 }
 
+@keyframes tatweerFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+.animate-tatweer-float {
+  animation: tatweerFloat 5s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Accessibility: Respect user reduced-motion preference (EPIC 05 TASK 05.04) */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .animate-reveal,
+  .animate-tatweer-float,
   .workflow-arrow-active,
   .workflow-node-active {
     animation: none !important;
