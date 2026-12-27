@@ -20,7 +20,7 @@ export function getConfiguredAdminCredentials(): {
   return {
     email: (process.env.ADMIN_EMAIL || "altarek@tatweer.com").trim().toLowerCase(),
     password: process.env.ADMIN_PASSWORD || "tatweer@12345",
-    fullName: (process.env.ADMIN_NAME || "Ahmed Tarek").trim(),
+    fullName: (process.env.ADMIN_NAME || "Admin").trim(),
   };
 }
 

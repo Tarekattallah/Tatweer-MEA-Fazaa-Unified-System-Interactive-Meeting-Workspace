@@ -47,30 +47,6 @@ export function createSeedUsers(): User[] {
       createdAt: now,
       updatedAt: now,
     },
-    {
-      id: "usr-part-1",
-      fullName: "Ahmed Al Suwaidi",
-      email: "usr-part-1@participant.local",
-      role: "participant",
-      initials: "AS",
-      avatarColor: "#0D9488",
-      visitCount: 1,
-      visitSessions: [{ sessionId: "vis-seed-1", visitVersion: 1, joinedAt: now }],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "usr-part-2",
-      fullName: "Sara Al Kaabi",
-      email: "usr-part-2@participant.local",
-      role: "participant",
-      initials: "SK",
-      avatarColor: "#C99A2E",
-      visitCount: 1,
-      visitSessions: [{ sessionId: "vis-seed-2", visitVersion: 1, joinedAt: now }],
-      createdAt: now,
-      updatedAt: now,
-    },
   ];
 }
 
@@ -1721,24 +1697,6 @@ export function createSeedV2Store(): V2StoreData {
       joinedAt: now,
       lastSeenAt: now,
     },
-    {
-      id: "mp-3",
-      meetingId,
-      userId: "usr-part-1",
-      roleInMeeting: "participant",
-      attendanceStatus: "joined",
-      invitedAt: now,
-      joinedAt: now,
-      lastSeenAt: now,
-    },
-    {
-      id: "mp-4",
-      meetingId,
-      userId: "usr-part-2",
-      roleInMeeting: "participant",
-      attendanceStatus: "invited",
-      invitedAt: now,
-    },
   ];
 
   const presentationSessions: PresentationSession[] = [
@@ -1771,74 +1729,7 @@ export function createSeedV2Store(): V2StoreData {
     updatedAt: now,
   }));
 
-  const notes: ContextualNote[] = [
-    {
-      id: "note-seed-1",
-      meetingId,
-      authorUserId: "usr-part-1",
-      authorName: "Ahmed Al Suwaidi",
-      authorInitials: "AS",
-      authorRole: "participant",
-      visitSessionId: "vis-seed-1",
-      visitVersion: 1,
-      visitStartedAt: now,
-      noteVersion: 1,
-      revisions: [],
-      moduleId: "mod-m08",
-      topicId: "topic-payment-module",
-      requirementId: "req-hybrid-payment",
-      targetElementType: "proposed_implementation",
-      targetElementId: "req-hybrid-payment-proposed-implementation",
-      targetElementTitle: {
-        en: "Proposed Implementation — Custom Payment Module",
-        ar: "التصور المقترح — نموذج الدفع المخصص",
-      },
-      contextTrail: {
-        en: "Payment Module → Custom Payment Module (REQ-06) → Proposed Implementation",
-        ar: "نموذج الدفع → نموذج الدفع المخصص (REQ-06) → التصور المقترح",
-      },
-      contentVersion: 1,
-      content: "Can the entity configure a different installment period (e.g., quarterly vs. semi-annual) after paying the upfront advance?",
-      category: "question",
-      visibility: "all_participants",
-      resolved: false,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "note-seed-2",
-      meetingId,
-      authorUserId: "usr-part-2",
-      authorName: "Sara Al Kaabi",
-      authorInitials: "SK",
-      authorRole: "participant",
-      visitSessionId: "vis-seed-2",
-      visitVersion: 1,
-      visitStartedAt: now,
-      noteVersion: 1,
-      revisions: [],
-      moduleId: "mod-m12",
-      topicId: "topic-approval-workflow",
-      requirementId: "req-elsa-5-levels",
-      targetElementType: "workflow_step",
-      targetElementId: "req-elsa-5-levels-wf-wf-e6",
-      targetElementTitle: {
-        en: "Workflow Step: L5 · Executive Final Sign-off",
-        ar: "خطوة المسار: المستوى 5 · الاعتماد التنفيذي النهائي",
-      },
-      contextTrail: {
-        en: "Dynamic Approval Workflow (Elsa) → REQ-09 → Workflow Step L5",
-        ar: "مسار الاعتمادات (Elsa) → REQ-09 → خطوة المستوى 5",
-      },
-      contentVersion: 1,
-      content: "Level 5 should only trigger when discount exceeds 10% or total contract value exceeds AED 250,000.",
-      category: "feedback",
-      visibility: "host_shared",
-      resolved: false,
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+  const notes: ContextualNote[] = [];
 
   const actionItems: NextAction[] = [
     {

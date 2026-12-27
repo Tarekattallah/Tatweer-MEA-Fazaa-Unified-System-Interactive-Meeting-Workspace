@@ -53,7 +53,7 @@ Copy `.env.example` to `.env.local`:
 | `MONGODB_DB` | Optional | Target MongoDB database name (default: `fazaa_meeting_workspace`). |
 | `ADMIN_EMAIL` | **Recommended** | Administrator login email (default: `altarek@tatweer.com`). Only Admin can edit content, agendas, and official decisions. |
 | `ADMIN_PASSWORD` | **Recommended** | Administrator login password (default: `tatweer@12345`). |
-| `ADMIN_NAME` | Optional | Display name for the Administrator account (default: `Ahmed Tarek`). |
+| `ADMIN_NAME` | Optional | Display name for the Administrator account (default: `Admin`). |
 | `SESSION_SECRET` | **Required in Production** | High-entropy random secret used to sign `HttpOnly` HMAC-SHA256 session cookies. |
 | `NEXT_PUBLIC_APP_URL` | Optional | Public base URL (e.g. `https://your-app.vercel.app`) for invitation links. |
 
