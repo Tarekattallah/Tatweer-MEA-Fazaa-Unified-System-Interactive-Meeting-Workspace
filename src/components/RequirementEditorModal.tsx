@@ -1,16 +1,24 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Plus, Trash2 } from "lucide-react";
-import type { ConfigLists, Lang, LocalizedText, Requirement } from "@/types/meeting";
-import { UI_TEXT } from "@/lib/i18n";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import type {
+  ConfigLists,
+  Lang,
+  LocalizedText,
+  MasterRequirement,
+  MasterTopic,
+} from "@/types/meeting";
+import { pickText, UI_TEXT } from "@/lib/i18n";
 
 interface RequirementEditorModalProps {
-  initial?: Requirement | null;
+  initial?: MasterRequirement | null;
+  topics: MasterTopic[];
+  defaultTopicId?: string;
   nextCode: string;
   configLists: ConfigLists;
   lang: Lang;
-  onSave: (req: Requirement) => void;
+  onSave: (req: MasterRequirement) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -20,6 +28,8 @@ function emptyLoc(en = "", ar = ""): LocalizedText {
 
 export function RequirementEditorModal({
   initial,
+  topics,
+  defaultTopicId,
   nextCode,
   configLists,
   lang,
@@ -27,39 +37,52 @@ export function RequirementEditorModal({
   onClose,
 }: RequirementEditorModalProps) {
   const t = UI_TEXT[lang];
+  const isAr = lang === "ar";
   const [editLang, setEditLang] = useState<Lang>(lang);
+  const [saving, setSaving] = useState(false);
 
-  const [form, setForm] = useState<Requirement>(() =>
+  const initialTopicId =
+    initial?.topicId || defaultTopicId || topics[0]?.id || "topic-tiers";
+  const initialTopic = topics.find((tp) => tp.id === initialTopicId);
+
+  const [form, setForm] = useState<MasterRequirement>(() =>
     initial
       ? JSON.parse(JSON.stringify(initial))
       : {
           id: `req-${Date.now()}`,
           code: nextCode,
+          moduleId: initialTopic?.moduleId || "mod-m01",
+          topicId: initialTopicId,
+          version: 0,
           title: emptyLoc(),
-          requestedBy: emptyLoc(
-            "Not specified in source",
-            "غير محدد في المصدر"
-          ),
+          requestedBy: emptyLoc("Not Specified", "غير محدد"),
           source: configLists.sources[0] || "Demo Feedback",
-          requirementType: configLists.requirementTypes[0] || "New",
+          sources: [configLists.sources[0] || "Demo Feedback"],
+          sourceRef: "",
+          relatedUserStoryIds: [],
+          relatedBusinessRules: [],
           affectedModules: [],
+          requirementType: configLists.requirementTypes[0] || "Change Request",
           currentState: emptyLoc(),
           requestedState: emptyLoc(),
           proposedImplementation: emptyLoc("PROPOSAL: ", "مقترح: "),
           impactAnalysis: emptyLoc(),
+          dependencies: [],
+          acceptanceCriteria: [],
           decisionQuestions: [emptyLoc()],
           showBeforeAfter: false,
           beforeAfter: [],
           showWorkflow: false,
           workflowTitle: emptyLoc(),
           workflow: [],
-          decision: "pending",
-          targetPhase: "",
-          decisionOwner: "Joint",
-          notes: "",
-          discussed: false,
           updatedAt: new Date().toISOString(),
         }
+  );
+
+  const [storiesText, setStoriesText] = useState((form.relatedUserStoryIds || []).join(", "));
+  const [rulesText, setRulesText] = useState((form.relatedBusinessRules || []).join(", "));
+  const [sourcesText, setSourcesText] = useState(
+    (form.sources?.length ? form.sources : [form.source]).join(", ")
   );
 
   const toggleModule = (mod: string) => {
@@ -71,39 +94,92 @@ export function RequirementEditorModal({
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const moveWorkflowStep = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= form.workflow.length) return;
+    const next = [...form.workflow];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    setForm({ ...form, workflow: next });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.en.trim() && !form.title.ar.trim()) return;
-    onSave({
-      ...form,
-      decisionQuestions: form.decisionQuestions.filter(
-        (q) => q.en.trim() || q.ar.trim()
-      ),
-      updatedAt: new Date().toISOString(),
-    });
+    setSaving(true);
+    try {
+      const parsedSources = sourcesText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const tp = topics.find((x) => x.id === form.topicId);
+
+      const cleanTitle: LocalizedText = {
+        en: form.title.en.trim() || form.title.ar.trim(),
+        ar: form.title.ar.trim() || form.title.en.trim(),
+      };
+
+      await onSave({
+        ...form,
+        moduleId: tp?.moduleId || form.moduleId || "mod-m01",
+        title: cleanTitle,
+        requestedBy:
+          form.requestedBy.en.trim() || form.requestedBy.ar.trim()
+            ? form.requestedBy
+            : emptyLoc("Not Specified", "غير محدد"),
+        sources: parsedSources.length ? parsedSources : [form.source || "Client Meeting"],
+        source: parsedSources[0] || form.source || "Client Meeting",
+        relatedUserStoryIds: storiesText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        relatedBusinessRules: rulesText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        dependencies: (form.dependencies || []).filter((d) => d.en.trim() || d.ar.trim()),
+        acceptanceCriteria: (form.acceptanceCriteria || []).filter(
+          (a) => a.en.trim() || a.ar.trim()
+        ),
+        decisionQuestions: (form.decisionQuestions || []).filter(
+          (q) => q.en.trim() || q.ar.trim()
+        ),
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#061838]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
-        <div className="bg-[#061838] text-white px-6 py-4 flex items-center justify-between gap-3">
+    <div
+      className="fixed inset-0 z-50 bg-[#061838]/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        dir={isAr ? "rtl" : "ltr"}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="bg-[#061838] text-white px-5 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h3 className="font-extrabold text-base sm:text-lg">
               {initial
-                ? lang === "ar"
-                  ? "تعديل المتطلب"
-                  : "Edit Requirement"
-                : lang === "ar"
-                ? "إضافة متطلب جديد"
-                : "Add New Requirement"}
+                ? isAr
+                  ? "تعديل المتطلب ومسار العمل بالكامل"
+                  : "Edit Full Requirement, Workflow & Before/After"
+                : isAr
+                ? "إضافة متطلب جديد للمكتبة"
+                : "Add New Master Requirement"}
             </h3>
             <p className="text-[11px] text-sky-200">
-              {lang === "ar"
-                ? "يمكنك الكتابة بالعربية أو الإنجليزية أو كليهما"
-                : "Fill English, Arabic, or both — falls back automatically"}
+              {isAr
+                ? "تحكم كامل بالعربي والإنجليزي + الأسئلة + مقارنة قبل/بعد + خطوات الـ Workflow المتحركة"
+                : "Edit English & Arabic content, traceability, decision questions, Before/After, and animated workflow steps"}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-bold">
               <button
                 type="button"
@@ -128,46 +204,68 @@ export function RequirementEditorModal({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-white/10"
+              aria-label={t.close}
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Code</label>
+        {/* Scrollable Form */}
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+          {/* Row 1: Code, Topic, Title */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-600 mb-1">Code *</label>
               <input
                 type="text"
+                required
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
               />
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-4">
               <label className="block font-bold text-slate-600 mb-1">
-                {lang === "ar" ? "عنوان المتطلب" : "Requirement Title"} ({editLang.toUpperCase()}) *
+                {isAr ? "المحور (Topic)" : "Topic"}
+              </label>
+              <select
+                value={form.topicId}
+                onChange={(e) => {
+                  const tp = topics.find((x) => x.id === e.target.value);
+                  setForm({
+                    ...form,
+                    topicId: e.target.value,
+                    moduleId: tp?.moduleId || form.moduleId,
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold"
+              >
+                {topics.map((tp) => (
+                  <option key={tp.id} value={tp.id}>
+                    {pickText(tp.title, lang)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-6">
+              <label className="block font-bold text-slate-600 mb-1">
+                {isAr ? "عنوان المتطلب" : "Title"} ({editLang.toUpperCase()}) *
               </label>
               <input
                 type="text"
                 dir={editLang === "ar" ? "rtl" : "ltr"}
                 value={form.title[editLang]}
                 onChange={(e) =>
-                  setForm({
-                    ...form,
-                    title: { ...form.title, [editLang]: e.target.value },
-                  })
+                  setForm({ ...form, title: { ...form.title, [editLang]: e.target.value } })
                 }
-                placeholder={
-                  editLang === "ar" ? "أدخل عنوان المتطلب..." : "Enter requirement title..."
-                }
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
                 required={!form.title.en.trim() && !form.title.ar.trim()}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
               />
             </div>
           </div>
 
+          {/* Row 2: Traceability */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-bold text-slate-600 mb-1">
@@ -187,20 +285,6 @@ export function RequirementEditorModal({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-600 mb-1">{t.source}</label>
-              <select
-                value={form.source}
-                onChange={(e) => setForm({ ...form, source: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold"
-              >
-                {Array.from(new Set([...configLists.sources, form.source])).map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label className="block font-bold text-slate-600 mb-1">{t.reqType}</label>
               <select
                 value={form.requirementType}
@@ -208,7 +292,7 @@ export function RequirementEditorModal({
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold"
               >
                 {Array.from(
-                  new Set([...configLists.requirementTypes, form.requirementType])
+                  new Set([...(configLists.requirementTypes || []), form.requirementType])
                 ).map((rt) => (
                   <option key={rt} value={rt}>
                     {rt}
@@ -216,25 +300,65 @@ export function RequirementEditorModal({
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                {t.source} ({isAr ? "مفصولة بفاصلة" : "comma-separated"})
+              </label>
+              <input
+                type="text"
+                value={sourcesText}
+                onChange={(e) => setSourcesText(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">{t.sourceRef}</label>
+              <input
+                type="text"
+                value={form.sourceRef || ""}
+                onChange={(e) => setForm({ ...form, sourceRef: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                {t.relatedStories} (US-001, ...)
+              </label>
+              <input
+                type="text"
+                value={storiesText}
+                onChange={(e) => setStoriesText(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                {t.businessRules} (BR-01, ...)
+              </label>
+              <input
+                type="text"
+                value={rulesText}
+                onChange={(e) => setRulesText(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+              />
+            </div>
           </div>
 
-          {/* Affected Modules multi-select chips */}
+          {/* Affected Modules Chips */}
           <div>
-            <label className="block font-bold text-slate-600 mb-1.5">
-              {t.affectedModules}
-            </label>
+            <label className="block font-bold text-slate-600 mb-1.5">{t.affectedModules}</label>
             <div className="flex flex-wrap gap-1.5">
-              {configLists.modules.map((mod) => {
-                const selected = form.affectedModules.includes(mod);
+              {(configLists.modules || []).map((mod) => {
+                const active = form.affectedModules.includes(mod);
                 return (
                   <button
                     key={mod}
                     type="button"
                     onClick={() => toggleModule(mod)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-bold border transition ${
-                      selected
-                        ? "bg-[#0046B8] text-white border-[#0046B8]"
-                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-[#061838] text-white border-[#061838]"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-blue-50"
                     }`}
                   >
                     {mod}
@@ -244,171 +368,512 @@ export function RequirementEditorModal({
             </div>
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">
-              {t.currentState} ({editLang.toUpperCase()})
-            </label>
-            <textarea
-              rows={2}
-              dir={editLang === "ar" ? "rtl" : "ltr"}
-              value={form.currentState[editLang]}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  currentState: { ...form.currentState, [editLang]: e.target.value },
-                })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">
-              {t.requestedState} ({editLang.toUpperCase()})
-            </label>
-            <textarea
-              rows={2}
-              dir={editLang === "ar" ? "rtl" : "ltr"}
-              value={form.requestedState[editLang]}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  requestedState: { ...form.requestedState, [editLang]: e.target.value },
-                })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">
-              {t.proposedFlow} ({editLang.toUpperCase()})
-            </label>
-            <textarea
-              rows={3}
-              dir={editLang === "ar" ? "rtl" : "ltr"}
-              value={form.proposedImplementation[editLang]}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  proposedImplementation: {
-                    ...form.proposedImplementation,
-                    [editLang]: e.target.value,
-                  },
-                })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">
-              {t.impactAnalysis} ({editLang.toUpperCase()})
-            </label>
-            <textarea
-              rows={2}
-              dir={editLang === "ar" ? "rtl" : "ltr"}
-              value={form.impactAnalysis[editLang]}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  impactAnalysis: { ...form.impactAnalysis, [editLang]: e.target.value },
-                })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-          </div>
-
-          {/* Decision questions */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="font-bold text-slate-600">
-                {t.decisionRequired} ({editLang.toUpperCase()})
+          {/* 4 Narrative Presentation Steps */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                1. {t.currentState} ({editLang.toUpperCase()})
               </label>
+              <textarea
+                rows={3}
+                dir={editLang === "ar" ? "rtl" : "ltr"}
+                value={form.currentState[editLang]}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    currentState: { ...form.currentState, [editLang]: e.target.value },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                2. {t.requestedState} ({editLang.toUpperCase()})
+              </label>
+              <textarea
+                rows={3}
+                dir={editLang === "ar" ? "rtl" : "ltr"}
+                value={form.requestedState[editLang]}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    requestedState: { ...form.requestedState, [editLang]: e.target.value },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                3. {t.proposedFlow} ({editLang.toUpperCase()})
+              </label>
+              <textarea
+                rows={3}
+                dir={editLang === "ar" ? "rtl" : "ltr"}
+                value={form.proposedImplementation[editLang]}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    proposedImplementation: {
+                      ...form.proposedImplementation,
+                      [editLang]: e.target.value,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">
+                4. {t.impactAnalysis} ({editLang.toUpperCase()})
+              </label>
+              <textarea
+                rows={3}
+                dir={editLang === "ar" ? "rtl" : "ltr"}
+                value={form.impactAnalysis[editLang]}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    impactAnalysis: { ...form.impactAnalysis, [editLang]: e.target.value },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+          </div>
+
+          {/* Decision Questions */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[#061838]">
+                5. {t.decisionRequired} ({editLang.toUpperCase()})
+              </span>
               <button
                 type="button"
                 onClick={() =>
                   setForm({
                     ...form,
-                    decisionQuestions: [...form.decisionQuestions, emptyLoc()],
+                    decisionQuestions: [...(form.decisionQuestions || []), emptyLoc()],
                   })
                 }
-                className="inline-flex items-center gap-1 text-[#0046B8] font-bold hover:underline"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold"
               >
-                <Plus className="w-3.5 h-3.5" />
-                {lang === "ar" ? "إضافة سؤال" : "Add Question"}
+                <Plus className="w-3 h-3" /> {t.add}
               </button>
             </div>
-            <div className="space-y-2">
-              {form.decisionQuestions.map((q, idx) => (
-                <div key={idx} className="flex items-center gap-2">
+            {(form.decisionQuestions || []).map((q, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  dir={editLang === "ar" ? "rtl" : "ltr"}
+                  value={q[editLang]}
+                  onChange={(e) => {
+                    const next = [...form.decisionQuestions];
+                    next[idx] = { ...next[idx], [editLang]: e.target.value };
+                    setForm({ ...form, decisionQuestions: next });
+                  }}
+                  placeholder={editLang === "ar" ? "اكتب سؤال القرار..." : "Decision question..."}
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      decisionQuestions: form.decisionQuestions.filter((_, i) => i !== idx),
+                    })
+                  }
+                  className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Dependencies & Acceptance Criteria */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#061838]">
+                  {t.acceptanceCriteria} ({editLang.toUpperCase()})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      acceptanceCriteria: [...(form.acceptanceCriteria || []), emptyLoc()],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 font-semibold"
+                >
+                  <Plus className="w-3 h-3" /> {t.add}
+                </button>
+              </div>
+              {(form.acceptanceCriteria || []).map((ac, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
                   <input
                     type="text"
                     dir={editLang === "ar" ? "rtl" : "ltr"}
-                    value={q[editLang]}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        decisionQuestions: form.decisionQuestions.map((item, i) =>
-                          i === idx ? { ...item, [editLang]: e.target.value } : item
-                        ),
-                      })
-                    }
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2"
+                    value={ac[editLang]}
+                    onChange={(e) => {
+                      const next = [...(form.acceptanceCriteria || [])];
+                      next[idx] = { ...next[idx], [editLang]: e.target.value };
+                      setForm({ ...form, acceptanceCriteria: next });
+                    }}
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                   />
                   <button
                     type="button"
                     onClick={() =>
                       setForm({
                         ...form,
-                        decisionQuestions: form.decisionQuestions.filter((_, i) => i !== idx),
+                        acceptanceCriteria: (form.acceptanceCriteria || []).filter(
+                          (_, i) => i !== idx
+                        ),
                       })
                     }
-                    className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg"
+                    className="p-1 text-rose-600"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#061838]">
+                  {t.dependencies} ({editLang.toUpperCase()})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      dependencies: [...(form.dependencies || []), emptyLoc()],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 font-semibold"
+                >
+                  <Plus className="w-3 h-3" /> {t.add}
+                </button>
+              </div>
+              {(form.dependencies || []).map((dep, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    value={dep[editLang]}
+                    onChange={(e) => {
+                      const next = [...(form.dependencies || [])];
+                      next[idx] = { ...next[idx], [editLang]: e.target.value };
+                      setForm({ ...form, dependencies: next });
+                    }}
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        dependencies: (form.dependencies || []).filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="p-1 text-rose-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-slate-100">
-            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.showBeforeAfter}
-                onChange={(e) =>
-                  setForm({ ...form, showBeforeAfter: e.target.checked })
+          {/* Before vs After Dynamic Editor */}
+          <div className="p-3.5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 font-bold text-[#061838] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.showBeforeAfter}
+                  onChange={(e) => setForm({ ...form, showBeforeAfter: e.target.checked })}
+                />
+                <span>{t.beforeAfterTitle}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    showBeforeAfter: true,
+                    beforeAfter: [
+                      ...(form.beforeAfter || []),
+                      { id: `ba-${Date.now()}`, before: emptyLoc(), after: emptyLoc() },
+                    ],
+                  })
                 }
-                className="accent-[#0046B8]"
-              />
-              {t.beforeAfterTitle}
-            </label>
-            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.showWorkflow}
-                onChange={(e) => setForm({ ...form, showWorkflow: e.target.checked })}
-                className="accent-[#0046B8]"
-              />
-              {t.workflowTitle}
-            </label>
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-bold"
+              >
+                <Plus className="w-3 h-3" /> {isAr ? "إضافة مقارنة" : "Add Row"}
+              </button>
+            </div>
+            {(form.beforeAfter || []).map((ba, idx) => (
+              <div key={ba.id} className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center">
+                <input
+                  type="text"
+                  dir={editLang === "ar" ? "rtl" : "ltr"}
+                  placeholder={t.beforeCol}
+                  value={ba.before[editLang]}
+                  onChange={(e) => {
+                    const next = [...form.beforeAfter];
+                    next[idx] = {
+                      ...next[idx],
+                      before: { ...next[idx].before, [editLang]: e.target.value },
+                    };
+                    setForm({ ...form, beforeAfter: next });
+                  }}
+                  className="sm:col-span-5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5"
+                />
+                <input
+                  type="text"
+                  dir={editLang === "ar" ? "rtl" : "ltr"}
+                  placeholder={t.afterCol}
+                  value={ba.after[editLang]}
+                  onChange={(e) => {
+                    const next = [...form.beforeAfter];
+                    next[idx] = {
+                      ...next[idx],
+                      after: { ...next[idx].after, [editLang]: e.target.value },
+                    };
+                    setForm({ ...form, beforeAfter: next });
+                  }}
+                  className="sm:col-span-5 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      beforeAfter: form.beforeAfter.filter((_, i) => i !== idx),
+                    })
+                  }
+                  className="sm:col-span-1 p-1.5 text-rose-600 justify-self-end"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          {/* Animated Workflow Dynamic Editor (with Parallel Group & Decision Branch!) */}
+          <div className="p-3.5 rounded-2xl bg-blue-50/40 border border-blue-200/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 font-bold text-[#061838] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.showWorkflow}
+                  onChange={(e) => setForm({ ...form, showWorkflow: e.target.checked })}
+                />
+                <span>{t.workflowTitle}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    showWorkflow: true,
+                    workflow: [
+                      ...(form.workflow || []),
+                      {
+                        id: `wf-${Date.now()}`,
+                        actor: configLists.actors?.[0] || "KAM",
+                        system: "Fazaa Unified",
+                        title: emptyLoc(),
+                        description: emptyLoc(),
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-blue-300 text-[#061838] font-bold"
+              >
+                <Plus className="w-3 h-3" /> {isAr ? "إضافة خطوة مسار" : "Add Workflow Step"}
+              </button>
+            </div>
+
+            {form.showWorkflow && (
+              <input
+                type="text"
+                dir={editLang === "ar" ? "rtl" : "ltr"}
+                placeholder={
+                  editLang === "ar" ? "عنوان مسار العمل..." : "Workflow diagram title..."
+                }
+                value={form.workflowTitle?.[editLang] || ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    workflowTitle: {
+                      ...(form.workflowTitle || emptyLoc()),
+                      [editLang]: e.target.value,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
+              />
+            )}
+
+            {(form.workflow || []).map((st, idx) => (
+              <div
+                key={st.id}
+                className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#061838]">
+                    {isAr ? `الخطوة ${idx + 1}` : `Step ${idx + 1}`}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveWorkflowStep(idx, -1)}
+                      className="p-1 rounded hover:bg-slate-100 disabled:opacity-30"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === form.workflow.length - 1}
+                      onClick={() => moveWorkflowStep(idx, 1)}
+                      className="p-1 rounded hover:bg-slate-100 disabled:opacity-30"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          workflow: form.workflow.filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <select
+                    value={st.actor}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = { ...next[idx], actor: e.target.value };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                  >
+                    {Array.from(new Set([...(configLists.actors || []), st.actor])).map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="System (e.g. Elsa / FU)"
+                    value={st.system}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = { ...next[idx], system: e.target.value };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Parallel Group (optional)"
+                    value={st.parallelGroup || ""}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = {
+                        ...next[idx],
+                        parallelGroup: e.target.value.trim() || undefined,
+                      };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    placeholder="Branch label (optional)"
+                    value={st.branchLabel?.[editLang] || ""}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      const prevLbl = next[idx].branchLabel || emptyLoc();
+                      next[idx] = {
+                        ...next[idx],
+                        branchLabel: e.target.value
+                          ? { ...prevLbl, [editLang]: e.target.value }
+                          : undefined,
+                      };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    placeholder={`Step Title (${editLang.toUpperCase()})`}
+                    value={st.title[editLang]}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = {
+                        ...next[idx],
+                        title: { ...next[idx].title, [editLang]: e.target.value },
+                      };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold"
+                  />
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    placeholder={`Step Description (${editLang.toUpperCase()})`}
+                    value={st.description[editLang]}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = {
+                        ...next[idx],
+                        description: { ...next[idx].description, [editLang]: e.target.value },
+                      };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Footer */}
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#0046B8] hover:bg-[#003a99] text-white px-5 py-2 font-bold"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl bg-[#061838] hover:bg-[#0052CC] text-white font-bold shadow-sm disabled:opacity-60"
             >
-              {t.save}
+              {saving ? t.saving : t.save}
             </button>
           </div>
         </form>

@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     };
     const fullName = (body.fullName || "").trim();
     const email = (body.email || "").trim().toLowerCase();
-    const password = body.password || "Fazaa@2026!";
+    const password = body.password || "";
     const role: UserRole =
       body.role === "admin" || body.role === "presenter" || body.role === "participant"
         ? body.role
@@ -34,6 +34,12 @@ export async function POST(request: Request) {
 
     if (!fullName || !email.includes("@")) {
       return NextResponse.json({ error: "Valid name and email are required" }, { status: 400 });
+    }
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must be at least 8 characters" },
+        { status: 400 }
+      );
     }
     if (await findUserByEmail(email)) {
       return NextResponse.json({ error: "Email already exists" }, { status: 409 });

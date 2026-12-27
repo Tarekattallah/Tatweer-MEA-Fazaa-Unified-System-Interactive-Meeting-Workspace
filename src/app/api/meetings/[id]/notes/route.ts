@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireMeetingAccess } from "@/lib/apiGuards";
 import {
   createContextualNote,
+  getMeetingRecord,
   listAuthorizedNotes,
 } from "@/lib/v2Store";
 import type {
@@ -47,6 +48,15 @@ export async function POST(request: Request, context: RouteContext) {
   const guard = await requireMeetingAccess(id);
   if (guard.error) return guard.error;
 
+  const meeting = await getMeetingRecord(id);
+  if (!meeting) return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+  if (meeting.status === "completed" || meeting.status === "archived") {
+    return NextResponse.json(
+      { error: "Completed or archived meetings are read-only" },
+      { status: 409 }
+    );
+  }
+
   try {
     const body = (await request.json()) as {
       moduleId?: string;
@@ -68,11 +78,17 @@ export async function POST(request: Request, context: RouteContext) {
     if (!content) {
       return NextResponse.json({ error: "Note content cannot be empty" }, { status: 400 });
     }
+    if (content.length > 10000) {
+      return NextResponse.json({ error: "Note content is too long" }, { status: 400 });
+    }
     if (!body.targetElementType || !body.targetElementId) {
       return NextResponse.json(
         { error: "targetElementType and targetElementId are required" },
         { status: 400 }
       );
+    }
+    if (body.targetElementId.length > 200) {
+      return NextResponse.json({ error: "Invalid target element" }, { status: 400 });
     }
 
     const category: NoteCategory =

@@ -51,8 +51,8 @@ Copy `.env.example` to `.env.local`:
 | --- | --- | --- |
 | `MONGODB_URI` | Optional (Recommended for Prod) | MongoDB Atlas connection string. If omitted, the app runs seamlessly with atomic local JSON persistence at `data/v2-store.local.json`. |
 | `MONGODB_DB` | Optional | Target MongoDB database name (default: `fazaa_meeting_workspace`). |
-| `ADMIN_EMAIL` | **Recommended** | Administrator login email (default: `altarek@tatweer.com`). Only Admin can edit content, agendas, and official decisions. |
-| `ADMIN_PASSWORD` | **Recommended** | Administrator login password (default: `tatweer@12345`). |
+| `ADMIN_EMAIL` | **Required in Production** | Administrator login email. Only Admin can edit content, agendas, and official decisions. |
+| `ADMIN_PASSWORD` | **Required in Production** | Strong administrator login password; never use a demo/default password in production. |
 | `ADMIN_NAME` | Optional | Display name for the Administrator account (default: `Admin`). |
 | `SESSION_SECRET` | **Required in Production** | High-entropy random secret used to sign `HttpOnly` HMAC-SHA256 session cookies. |
 | `NEXT_PUBLIC_APP_URL` | Optional | Public base URL (e.g. `https://your-app.vercel.app`) for invitation links. |
@@ -61,7 +61,7 @@ Copy `.env.example` to `.env.local`:
 
 ## Access Model
 
-- **Administrator (Email + Password):** Full control over Master Library, Agenda Builder, Live Presentation, Official Decisions, Action Items, and User Management. Default credentials: `altarek@tatweer.com` / `tatweer@12345` (override anytime via `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env.local`).
+- **Administrator (Email + Password):** Full control over Master Library, Agenda Builder, Live Presentation, Official Decisions, Action Items, and User Management. Local development falls back to the demo credentials only when `NODE_ENV` is not `production`; always set explicit strong values in `.env.local` or the deployment environment.
 - **Participants (Name Only + Automatic Visit Versioning):** Any other user enters only their **Name**. The server automatically captures the exact entry **date and time** and assigns a **Visit Version (`v1`, `v2`, `v3`...)** to every note they create. Returning later with the same name automatically starts the next version while preserving all previous visit versions and note edit revisions.
 
 ---

@@ -32,6 +32,8 @@ import type {
   DecisionStatus,
   DiscussionStatus,
   Lang,
+  MasterRequirement,
+  MasterTopic,
   MeetingRecord,
   MeetingStatus,
   MeetingWorkspacePayload,
@@ -65,6 +67,7 @@ import MasterLibrarySection from "@/components/MasterLibrarySection";
 import NotesDrawer from "@/components/NotesDrawer";
 import QuickTripleClickComposer from "@/components/QuickTripleClickComposer";
 import InlineNoteCallout from "@/components/InlineNoteCallout";
+import { RequirementEditorModal } from "@/components/RequirementEditorModal";
 import type { NoteTargetContext } from "@/components/NoteTrigger";
 
 function targetTypeToStep(type: NoteTargetType): number {
@@ -133,6 +136,8 @@ export default function FazaaWorkspacePage() {
   );
   const [highlightedElementId, setHighlightedElementId] = useState<string | null>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
+  const [editingLiveReq, setEditingLiveReq] = useState<MasterRequirement | null>(null);
+  const [masterTopicsCache, setMasterTopicsCache] = useState<MasterTopic[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const t = UI_TEXT[lang];
@@ -967,6 +972,44 @@ export default function FazaaWorkspacePage() {
     }
   };
 
+  const handleDeleteCurrentMeeting = async () => {
+    if (!activeMeetingId || meetings.length <= 1) return;
+    const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      const remaining = meetings.filter((m) => m.id !== activeMeetingId);
+      await loadMeetings(remaining[0]?.id);
+      showToast(isAr ? "تم حذف الاجتماع" : "Meeting deleted");
+    }
+  };
+
+  const handleOpenLiveReqEditor = async (req: ResolvedRequirement) => {
+    try {
+      const res = await fetch("/api/master");
+      if (res.ok) {
+        const lib = await res.json();
+        setMasterTopicsCache(lib.topics || []);
+      }
+    } catch {
+      // fallback to agenda topics
+    }
+    setEditingLiveReq(req);
+  };
+
+  const handleSaveLiveReq = async (reqObj: MasterRequirement) => {
+    const res = await fetch("/api/master/requirements", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reqObj),
+    });
+    if (res.ok) {
+      setEditingLiveReq(null);
+      await loadWorkspace(activeMeetingId, true);
+      showToast(isAr ? "تم تحديث المتطلب مباشرة في العرض" : "Requirement updated live!");
+    }
+  };
+
   const handleSignOut = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
@@ -1573,6 +1616,9 @@ export default function FazaaWorkspacePage() {
                     }
                   }}
                   onConvertDecisionToAction={handleConvertDecisionToAction}
+                  onEditRequirement={
+                    user.role === "admin" ? handleOpenLiveReqEditor : undefined
+                  }
                 />
               )}
 
@@ -1660,10 +1706,12 @@ export default function FazaaWorkspacePage() {
                   meeting={workspace.meeting}
                   agenda={workspace.agenda}
                   participants={workspace.participants}
+                  meetingsCount={meetings.length}
                   isReadOnly={workspace.isReadOnly}
                   lang={lang}
                   onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
                   onDuplicateMeeting={handleDuplicateMeeting}
+                  onDeleteMeeting={handleDeleteCurrentMeeting}
                   onCreateNewMeeting={handleCreateNewMeeting}
                 />
               )}
@@ -1671,6 +1719,7 @@ export default function FazaaWorkspacePage() {
               {section === "library" && isHostOrAdmin && (
                 <MasterLibrarySection
                   currentUser={user}
+                  configLists={workspace.meeting.configLists}
                   lang={lang}
                   onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
                 />
@@ -1747,6 +1796,34 @@ export default function FazaaWorkspacePage() {
           />
         );
       })()}
+
+      {/* Live Admin Requirement / Workflow / Before-After Editor Modal */}
+      {workspace && editingLiveReq && (
+        <RequirementEditorModal
+          initial={editingLiveReq}
+          topics={
+            masterTopicsCache.length > 0
+              ? masterTopicsCache
+              : workspace.agenda.map((a, i) => ({
+                  id: a.topicId,
+                  moduleId: a.moduleId || "mod-m01",
+                  title: a.title,
+                  subtitle: a.subtitle,
+                  moduleTag: a.moduleTag,
+                  icon: a.icon,
+                  accent: a.accent,
+                  order: i + 1,
+                  version: 1,
+                  updatedAt: new Date().toISOString(),
+                }))
+          }
+          nextCode={editingLiveReq.code}
+          configLists={workspace.meeting.configLists}
+          lang={lang}
+          onSave={handleSaveLiveReq}
+          onClose={() => setEditingLiveReq(null)}
+        />
+      )}
 
       {/* Contextual Notes Side Panel / Mobile Bottom Sheet */}
       {workspace && (

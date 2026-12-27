@@ -23,6 +23,23 @@ const VALID_STATUSES: MeetingStatus[] = [
   "archived",
 ];
 
+const MUTABLE_FIELDS = [
+  "title",
+  "subtitle",
+  "objective",
+  "description",
+  "eyebrow",
+  "clientName",
+  "meetingDate",
+  "facilitator",
+  "status",
+  "overviewSummary",
+  "overviewKpis",
+  "coverageStats",
+  "configLists",
+  "nextMeetingRecommendations",
+] as const satisfies readonly (keyof MeetingRecord)[];
+
 export async function GET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   const guard = await requireMeetingAccess(id);
@@ -47,7 +64,23 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (guard.error) return guard.error;
 
   try {
-    const patch = (await request.json()) as Partial<MeetingRecord>;
+    const existing = await resolveMeetingWorkspace(id, guard.user);
+    if (!existing) {
+      return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    if (existing.isReadOnly) {
+      return NextResponse.json(
+        { error: "Completed or archived meetings are read-only" },
+        { status: 409 }
+      );
+    }
+
+    const raw = (await request.json()) as Record<string, unknown>;
+    const patch = Object.fromEntries(
+      MUTABLE_FIELDS.filter((field) => Object.prototype.hasOwnProperty.call(raw, field)).map(
+        (field) => [field, raw[field]]
+      )
+    ) as Partial<MeetingRecord>;
     if (patch.status && !VALID_STATUSES.includes(patch.status)) {
       return NextResponse.json({ error: "Invalid meeting status" }, { status: 400 });
     }

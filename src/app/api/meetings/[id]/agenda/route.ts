@@ -13,6 +13,13 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+const VALID_DISCUSSION: DiscussionStatus[] = [
+  "not_started",
+  "in_progress",
+  "discussed",
+  "skipped",
+];
+
 export async function PUT(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const guard = await requireMeetingAccess(id, { hostOnly: true });
@@ -31,6 +38,17 @@ export async function PUT(request: Request, context: RouteContext) {
     const body = (await request.json()) as { items?: MeetingAgendaItem[] };
     if (!Array.isArray(body.items)) {
       return NextResponse.json({ error: "items array is required" }, { status: 400 });
+    }
+    if (
+      body.items.length > 100 ||
+      body.items.some(
+        (item) =>
+          !item ||
+          (item.itemType !== "library_topic" && item.itemType !== "custom") ||
+          !Array.isArray(item.selectedRequirementIds)
+      )
+    ) {
+      return NextResponse.json({ error: "Invalid agenda items" }, { status: 400 });
     }
 
     const saved = await replaceMeetingAgenda(id, body.items, guard.user);
@@ -64,6 +82,17 @@ export async function PATCH(request: Request, context: RouteContext) {
     };
     if (!body.agendaItemId) {
       return NextResponse.json({ error: "agendaItemId is required" }, { status: 400 });
+    }
+    if (body.discussionStatus && !VALID_DISCUSSION.includes(body.discussionStatus)) {
+      return NextResponse.json({ error: "Invalid discussionStatus" }, { status: 400 });
+    }
+    if (
+      body.estimatedMinutes !== undefined &&
+      (!Number.isFinite(body.estimatedMinutes) ||
+        body.estimatedMinutes < 0 ||
+        body.estimatedMinutes > 1440)
+    ) {
+      return NextResponse.json({ error: "Invalid estimatedMinutes" }, { status: 400 });
     }
 
     const updated = await updateAgendaItemStatus(id, body.agendaItemId, {

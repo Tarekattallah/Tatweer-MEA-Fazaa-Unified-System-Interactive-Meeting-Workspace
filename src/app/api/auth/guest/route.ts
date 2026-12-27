@@ -41,6 +41,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const inviteToken = body.inviteToken?.trim();
+    const invitedMeeting = inviteToken ? await getMeetingByInviteToken(inviteToken) : null;
+    if (inviteToken && !invitedMeeting) {
+      return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
+    }
+    if (!inviteToken) {
+      const activeMeetings = await listActiveMeetingsForGuestJoin();
+      if (!activeMeetings[0]) {
+        return NextResponse.json({ error: "There is no active meeting to join" }, { status: 409 });
+      }
+    }
+
     const now = new Date().toISOString();
     const existing = await findParticipantByName(fullName);
 
@@ -86,18 +98,16 @@ export async function POST(request: Request) {
 
     // Grant access to the invited meeting (if token provided) or active live meeting(s)
     let joinedMeetingId: string | undefined;
-    if (body.inviteToken?.trim()) {
-      const invited = await getMeetingByInviteToken(body.inviteToken.trim());
-      if (invited) {
-        await addOrUpdateParticipant(invited.id, savedUser.id, "participant", "online");
-        joinedMeetingId = invited.id;
-      }
+    if (invitedMeeting) {
+      await addOrUpdateParticipant(invitedMeeting.id, savedUser.id, "participant", "online");
+      joinedMeetingId = invitedMeeting.id;
     } else {
       const activeMeetings = await listActiveMeetingsForGuestJoin();
-      for (const m of activeMeetings) {
-        await addOrUpdateParticipant(m.id, savedUser.id, "participant", "online");
+      const activeMeeting = activeMeetings[0];
+      if (activeMeeting) {
+        await addOrUpdateParticipant(activeMeeting.id, savedUser.id, "participant", "online");
+        joinedMeetingId = activeMeeting.id;
       }
-      joinedMeetingId = activeMeetings[0]?.id;
     }
 
     await setSessionCookie(savedUser, visit);

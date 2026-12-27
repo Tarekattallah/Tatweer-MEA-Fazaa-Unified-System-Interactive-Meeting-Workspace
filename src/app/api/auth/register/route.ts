@@ -38,11 +38,23 @@ export async function POST(request: Request) {
     if (!email || !email.includes("@")) {
       return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
     }
-    if (password.length < 6) {
+    if (password.length < 8) {
       return NextResponse.json(
-        { error: "Password must be at least 6 characters" },
+        { error: "Password must be at least 8 characters" },
         { status: 400 }
       );
+    }
+
+    const inviteToken = body.inviteToken?.trim();
+    if (!inviteToken) {
+      return NextResponse.json(
+        { error: "An invitation link is required to register" },
+        { status: 400 }
+      );
+    }
+    const invitedMeeting = await getMeetingByInviteToken(inviteToken);
+    if (!invitedMeeting) {
+      return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
     }
 
     const existing = await findUserByEmail(email);
@@ -69,14 +81,8 @@ export async function POST(request: Request) {
     const saved = await upsertUser(newUser);
     await setSessionCookie(saved);
 
-    let joinedMeetingId: string | undefined;
-    if (body.inviteToken?.trim()) {
-      const invited = await getMeetingByInviteToken(body.inviteToken.trim());
-      if (invited) {
-        await addOrUpdateParticipant(invited.id, saved.id, "participant", "online");
-        joinedMeetingId = invited.id;
-      }
-    }
+    const joinedMeetingId = invitedMeeting.id;
+    await addOrUpdateParticipant(invitedMeeting.id, saved.id, "participant", "online");
 
     return NextResponse.json(
       { user: toPublicUser(saved), joinedMeetingId },

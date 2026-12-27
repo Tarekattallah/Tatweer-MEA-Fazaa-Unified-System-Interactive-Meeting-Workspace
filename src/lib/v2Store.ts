@@ -17,7 +17,6 @@ import type {
   MeetingDecision,
   MeetingParticipant,
   MeetingRecord,
-  MeetingStatus,
   MeetingWorkspacePayload,
   NextAction,
   PresentationSession,
@@ -339,8 +338,11 @@ export async function listActiveMeetingsForGuestJoin(): Promise<MeetingRecord[]>
       b.updatedAt.localeCompare(a.updatedAt)
     );
   }
-  const active = all.filter((m) => m.status === "in_progress" || m.status === "scheduled");
-  return active.length > 0 ? active : all.slice(0, 1);
+  const active = all.filter((m) => m.status === "in_progress");
+  const scheduled = all.filter((m) => m.status === "scheduled");
+  // Name-only entry is for the current workspace, never a bulk grant across
+  // every scheduled meeting. Invitation links remain the scoped join path.
+  return active[0] ? [active[0]] : scheduled[0] ? [scheduled[0]] : [];
 }
 
 export async function upsertUser(user: User): Promise<User> {
@@ -547,7 +549,9 @@ export async function createMeetingRecord(
   hostUser: PublicUser
 ): Promise<MeetingRecord> {
   const now = new Date().toISOString();
-  const id = input.id || `meeting-${Date.now()}`;
+  // IDs and invite tokens are server-owned. Never allow a client payload to
+  // overwrite another meeting or choose a predictable invitation URL.
+  const id = `meeting-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const seedLists = createSeedV2Store().meetings[0].configLists;
   const record: MeetingRecord = {
     id,
@@ -563,9 +567,7 @@ export async function createMeetingRecord(
     meetingDate: input.meetingDate || now.slice(0, 10),
     facilitator: input.facilitator || hostUser.fullName,
     status: input.status || "draft",
-    inviteToken:
-      input.inviteToken ||
-      `fazaa-${crypto.randomBytes(6).toString("hex")}`,
+    inviteToken: `fazaa-${crypto.randomBytes(16).toString("hex")}`,
     hostUserId: hostUser.id,
     overviewSummary: input.overviewSummary || input.description || { en: "", ar: "" },
     overviewKpis: input.overviewKpis || [],
@@ -633,9 +635,15 @@ export async function updateMeetingRecord(
   const existing = await getMeetingRecord(meetingId);
   if (!existing) return null;
 
+  const safePatch = { ...patch };
+  delete safePatch.id;
+  delete safePatch.inviteToken;
+  delete safePatch.hostUserId;
+  delete safePatch.createdAt;
+  delete safePatch.updatedAt;
   const updated: MeetingRecord = {
     ...existing,
-    ...patch,
+    ...safePatch,
     id: meetingId,
     inviteToken: existing.inviteToken, // keep stable invite link
     updatedAt: new Date().toISOString(),
@@ -730,6 +738,7 @@ export async function deleteMeetingCascade(meetingId: string): Promise<boolean> 
       db.collection(COLS.notes).deleteMany({ meetingId }),
       db.collection(COLS.decisions).deleteMany({ meetingId }),
       db.collection(COLS.actionItems).deleteMany({ meetingId }),
+      db.collection(COLS.activityHistory).deleteMany({ meetingId }),
     ]);
     return true;
   }
@@ -744,6 +753,7 @@ export async function deleteMeetingCascade(meetingId: string): Promise<boolean> 
     s.notes = s.notes.filter((x) => x.meetingId !== meetingId);
     s.decisions = s.decisions.filter((x) => x.meetingId !== meetingId);
     s.actionItems = s.actionItems.filter((x) => x.meetingId !== meetingId);
+    s.activityHistory = s.activityHistory.filter((x) => x.meetingId !== meetingId);
     return true;
   });
 }
@@ -1246,6 +1256,9 @@ export async function updateMeetingDecision(
       });
     }
 
+    const decisionWasSet = patch.decision !== undefined;
+    const isFinalDecision = decisionWasSet && patch.decision !== "pending";
+
     return {
       ...base,
       discussionStatus: patch.discussionStatus ?? base.discussionStatus,
@@ -1253,9 +1266,9 @@ export async function updateMeetingDecision(
       decisionOwner: patch.decisionOwner ?? base.decisionOwner,
       targetPhase: patch.targetPhase ?? base.targetPhase,
       supportingNotes: patch.supportingNotes ?? base.supportingNotes,
-      decidedByUserId: patch.decision ? actor.id : base.decidedByUserId,
-      decidedByName: patch.decision ? actor.fullName : base.decidedByName,
-      decidedAt: patch.decision ? now : base.decidedAt,
+      decidedByUserId: isFinalDecision ? actor.id : decisionWasSet ? undefined : base.decidedByUserId,
+      decidedByName: isFinalDecision ? actor.fullName : decisionWasSet ? undefined : base.decidedByName,
+      decidedAt: isFinalDecision ? now : decisionWasSet ? undefined : base.decidedAt,
       history: nextHistory,
       updatedAt: now,
     };

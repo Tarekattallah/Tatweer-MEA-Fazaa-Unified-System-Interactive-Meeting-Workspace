@@ -56,8 +56,9 @@ export async function POST(request: Request, context: RouteContext) {
       relatedReqId: body.relatedReqId,
       relatedReqCode: body.relatedReqCode,
       relatedNoteId: body.relatedNoteId,
-      createdByUserId: body.createdByUserId || guard.user.id,
-      createdAt: body.createdAt || now,
+      // The server is authoritative for audit identity and timestamps.
+      createdByUserId: guard.user.id,
+      createdAt: now,
       updatedAt: now,
     };
 
@@ -91,6 +92,15 @@ export async function DELETE(request: Request, context: RouteContext) {
   const actionId = searchParams.get("actionId");
   if (!actionId) {
     return NextResponse.json({ error: "actionId is required" }, { status: 400 });
+  }
+
+  const meeting = await getMeetingRecord(id);
+  if (!meeting) return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+  if (meeting.status === "completed" || meeting.status === "archived") {
+    return NextResponse.json(
+      { error: "Completed or archived meetings are read-only" },
+      { status: 409 }
+    );
   }
 
   await deleteActionItem(id, actionId);

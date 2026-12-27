@@ -4,12 +4,20 @@ import type { PublicUser, User, UserRole, VisitSession } from "@/types/meeting";
 
 const SESSION_COOKIE = "fazaa_ws_session";
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7; // 7 days
+const DEV_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getSecret(): string {
-  return (
-    process.env.SESSION_SECRET?.trim() ||
-    "fazaa-tatweer-dev-session-secret-change-in-production-2026"
-  );
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured) {
+    if (process.env.NODE_ENV === "production" && configured.length < 32) {
+      throw new Error("SESSION_SECRET must be at least 32 characters in production");
+    }
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET is required in production");
+  }
+  return DEV_SESSION_SECRET;
 }
 
 export function getConfiguredAdminCredentials(): {
@@ -17,14 +25,25 @@ export function getConfiguredAdminCredentials(): {
   password: string;
   fullName: string;
 } {
+  const configuredEmail = process.env.ADMIN_EMAIL?.trim();
+  const configuredPassword = process.env.ADMIN_PASSWORD;
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!configuredEmail || !configuredPassword || configuredPassword.length < 8)
+  ) {
+    throw new Error(
+      "ADMIN_EMAIL and an ADMIN_PASSWORD of at least 8 characters are required in production"
+    );
+  }
   return {
-    email: (process.env.ADMIN_EMAIL || "altarek@tatweer.com").trim().toLowerCase(),
-    password: process.env.ADMIN_PASSWORD || "tatweer@12345",
+    email: (configuredEmail || "altarek@tatweer.com").toLowerCase(),
+    password: configuredPassword || "tatweer@12345",
     fullName: (process.env.ADMIN_NAME || "Admin").trim(),
   };
 }
 
 function shouldUseSecureCookie(): boolean {
+  if (process.env.NODE_ENV === "production") return true;
   if (process.env.VERCEL === "1" || process.env.RENDER === "true") return true;
   if (process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")) return true;
   return false;
@@ -95,7 +114,10 @@ export function signSessionToken(
 
 export function verifySessionToken(token?: string | null): SessionPayload | null {
   if (!token || !token.includes(".")) return null;
-  const [body, sig] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
   const expected = crypto
     .createHmac("sha256", getSecret())
     .update(body)

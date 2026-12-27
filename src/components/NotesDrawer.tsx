@@ -104,21 +104,6 @@ export default function NotesDrawer({
     return notes.filter((n) => {
       if (n.targetElementId !== target.targetElementId) return false;
       if (!q) return true;
-      const formatStamp = (iso?: string) => {
-    if (!iso) return "";
-    try {
-      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
-        weekday: "short",
-        month: "short",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return iso;
-    }
-  };
-
   return (
         n.content.toLowerCase().includes(q) ||
         n.authorName.toLowerCase().includes(q) ||
@@ -170,21 +155,6 @@ export default function NotesDrawer({
     if (v === "personal") return <Lock className="w-3.5 h-3.5" />;
     if (v === "host_shared") return <Eye className="w-3.5 h-3.5" />;
     return <Users className="w-3.5 h-3.5" />;
-  };
-
-  const formatStamp = (iso?: string) => {
-    if (!iso) return "";
-    try {
-      return new Date(iso).toLocaleString(isAr ? "ar-EG" : "en-GB", {
-        weekday: "short",
-        month: "short",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return iso;
-    }
   };
 
   return (

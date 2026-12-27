@@ -20,6 +20,8 @@ import {
   Users,
 } from "lucide-react";
 import type {
+  ConfigLists,
+  CoverageStat,
   Lang,
   MasterModule,
   MasterRequirement,
@@ -28,6 +30,7 @@ import type {
   MeetingParticipant,
   MeetingRecord,
   MeetingStatus,
+  OverviewKpi,
   PublicUser,
   ResolvedAgendaTopic,
 } from "@/types/meeting";
@@ -37,10 +40,12 @@ interface AgendaBuilderSectionProps {
   meeting: MeetingRecord;
   agenda: ResolvedAgendaTopic[];
   participants: MeetingParticipant[];
+  meetingsCount: number;
   isReadOnly: boolean;
   lang: Lang;
   onRefreshWorkspace: () => Promise<void>;
   onDuplicateMeeting: () => Promise<void>;
+  onDeleteMeeting: () => Promise<void>;
   onCreateNewMeeting: (payload: {
     titleEn: string;
     titleAr: string;
@@ -62,10 +67,12 @@ export default function AgendaBuilderSection({
   meeting,
   agenda,
   participants,
+  meetingsCount,
   isReadOnly,
   lang,
   onRefreshWorkspace,
   onDuplicateMeeting,
+  onDeleteMeeting,
   onCreateNewMeeting,
 }: AgendaBuilderSectionProps) {
   const t = UI_TEXT[lang];
@@ -77,13 +84,28 @@ export default function AgendaBuilderSection({
   const [requirements, setRequirements] = useState<MasterRequirement[]>([]);
   const [allUsers, setAllUsers] = useState<PublicUser[]>([]);
 
-  // Editable meeting metadata
+  // Editable meeting metadata & presentation branding/KPIs/coverage/lists
   const [titleEn, setTitleEn] = useState(meeting.title.en);
   const [titleAr, setTitleAr] = useState(meeting.title.ar);
+  const [subtitleEn, setSubtitleEn] = useState(meeting.subtitle?.en || "");
+  const [subtitleAr, setSubtitleAr] = useState(meeting.subtitle?.ar || "");
+  const [eyebrowEn, setEyebrowEn] = useState(meeting.eyebrow?.en || "");
+  const [eyebrowAr, setEyebrowAr] = useState(meeting.eyebrow?.ar || "");
+  const [clientEn, setClientEn] = useState(meeting.clientName?.en || "");
+  const [clientAr, setClientAr] = useState(meeting.clientName?.ar || "");
+  const [facilitator, setFacilitator] = useState(meeting.facilitator || "");
   const [objectiveEn, setObjectiveEn] = useState(meeting.objective?.en || "");
   const [objectiveAr, setObjectiveAr] = useState(meeting.objective?.ar || "");
   const [descEn, setDescEn] = useState(meeting.description?.en || "");
   const [descAr, setDescAr] = useState(meeting.description?.ar || "");
+  const [summaryEn, setSummaryEn] = useState(meeting.overviewSummary?.en || "");
+  const [summaryAr, setSummaryAr] = useState(meeting.overviewSummary?.ar || "");
+  const [kpis, setKpis] = useState<OverviewKpi[]>(meeting.overviewKpis || []);
+  const [coverage, setCoverage] = useState<CoverageStat>(
+    meeting.coverageStats || { covered: 0, partlyCovered: 0, notCovered: 0, total: 0 }
+  );
+  const [lists, setLists] = useState<ConfigLists>(meeting.configLists);
+  const [showPresentationConfig, setShowPresentationConfig] = useState(false);
   const [meetingDate, setMeetingDate] = useState(meeting.meetingDate);
   const [status, setStatus] = useState<MeetingStatus>(meeting.status);
 
@@ -111,10 +133,24 @@ export default function AgendaBuilderSection({
   useEffect(() => {
     setTitleEn(meeting.title.en);
     setTitleAr(meeting.title.ar);
+    setSubtitleEn(meeting.subtitle?.en || "");
+    setSubtitleAr(meeting.subtitle?.ar || "");
+    setEyebrowEn(meeting.eyebrow?.en || "");
+    setEyebrowAr(meeting.eyebrow?.ar || "");
+    setClientEn(meeting.clientName?.en || "");
+    setClientAr(meeting.clientName?.ar || "");
+    setFacilitator(meeting.facilitator || "");
     setObjectiveEn(meeting.objective?.en || "");
     setObjectiveAr(meeting.objective?.ar || "");
     setDescEn(meeting.description?.en || "");
     setDescAr(meeting.description?.ar || "");
+    setSummaryEn(meeting.overviewSummary?.en || "");
+    setSummaryAr(meeting.overviewSummary?.ar || "");
+    setKpis(meeting.overviewKpis || []);
+    setCoverage(
+      meeting.coverageStats || { covered: 0, partlyCovered: 0, notCovered: 0, total: 0 }
+    );
+    setLists(meeting.configLists);
     setMeetingDate(meeting.meetingDate);
     setStatus(meeting.status);
   }, [meeting]);
@@ -285,8 +321,22 @@ export default function AgendaBuilderSection({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: { en: titleEn, ar: titleAr },
+          subtitle: { en: subtitleEn, ar: subtitleAr },
+          eyebrow: { en: eyebrowEn, ar: eyebrowAr },
+          clientName: { en: clientEn, ar: clientAr },
+          facilitator,
           objective: { en: objectiveEn, ar: objectiveAr },
           description: { en: descEn, ar: descAr },
+          overviewSummary: { en: summaryEn, ar: summaryAr },
+          overviewKpis: kpis,
+          coverageStats: {
+            ...coverage,
+            total:
+              Number(coverage.covered || 0) +
+              Number(coverage.partlyCovered || 0) +
+              Number(coverage.notCovered || 0),
+          },
+          configLists: lists,
           meetingDate,
           status,
         }),
@@ -397,6 +447,18 @@ export default function AgendaBuilderSection({
             <Copy className="w-3.5 h-3.5" />
             {isAr ? "نسخ الاجتماع" : "Duplicate"}
           </button>
+          {meetingsCount > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm(t.confirmDelete)) onDeleteMeeting();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {isAr ? "حذف الاجتماع" : "Delete"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPreviewMode((p) => !p)}
@@ -537,6 +599,304 @@ export default function AgendaBuilderSection({
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
             />
           </div>
+        </div>
+
+        {/* Dynamic Presentation Branding, KPIs, Coverage & Dropdown Lists */}
+        <div className="pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setShowPresentationConfig((v) => !v)}
+            className="text-xs font-bold text-[#0052CC] hover:underline"
+          >
+            {showPresentationConfig
+              ? isAr
+                ? "▲ إخفاء إعدادات العرض والمؤشرات (KPIs) والقوائم"
+                : "▲ Hide Presentation Overview, KPIs, Coverage & Dropdown Lists"
+              : isAr
+              ? "▼ تخصيص شاشة العرض والـ KPIs وإحصائيات التغطية وقوائم الاختيار"
+              : "▼ Customize Presentation Header, Overview KPIs, Coverage & Dropdown Lists"}
+          </button>
+
+          {showPresentationConfig && (
+            <div className="mt-4 space-y-5 pt-3 border-t border-slate-100 text-xs">
+              {/* Presentation Header & Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Eyebrow (EN)</label>
+                  <input
+                    type="text"
+                    disabled={isReadOnly}
+                    value={eyebrowEn}
+                    onChange={(e) => setEyebrowEn(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">العنوان المصغر (AR)</label>
+                  <input
+                    type="text"
+                    dir="rtl"
+                    disabled={isReadOnly}
+                    value={eyebrowAr}
+                    onChange={(e) => setEyebrowAr(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Facilitator</label>
+                  <input
+                    type="text"
+                    disabled={isReadOnly}
+                    value={facilitator}
+                    onChange={(e) => setFacilitator(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Subtitle (EN)</label>
+                  <input
+                    type="text"
+                    disabled={isReadOnly}
+                    value={subtitleEn}
+                    onChange={(e) => setSubtitleEn(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">العنوان الفرعي (AR)</label>
+                  <input
+                    type="text"
+                    dir="rtl"
+                    disabled={isReadOnly}
+                    value={subtitleAr}
+                    onChange={(e) => setSubtitleAr(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Client / System Name</label>
+                  <input
+                    type="text"
+                    disabled={isReadOnly}
+                    value={isAr ? clientAr : clientEn}
+                    onChange={(e) =>
+                      isAr ? setClientAr(e.target.value) : setClientEn(e.target.value)
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Overview Summary (EN)</label>
+                  <textarea
+                    rows={2}
+                    disabled={isReadOnly}
+                    value={summaryEn}
+                    onChange={(e) => setSummaryEn(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">ملخص النظرة العامة (AR)</label>
+                  <textarea
+                    rows={2}
+                    dir="rtl"
+                    disabled={isReadOnly}
+                    value={summaryAr}
+                    onChange={(e) => setSummaryAr(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+
+              {/* Dynamic Overview KPI Cards */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#0A2558]">
+                    {isAr ? "بطاقات مؤشرات العرض (KPI Cards)" : "Overview KPI Cards"}
+                  </span>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setKpis((prev) => [
+                          ...prev,
+                          {
+                            id: `kpi-${Date.now()}`,
+                            label: { en: "New KPI", ar: "مؤشر جديد" },
+                            value: "0",
+                            sublabel: { en: "Description", ar: "وصف" },
+                            tone: "blue",
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold text-[#0A2558]"
+                    >
+                      <Plus className="w-3 h-3" /> {t.addKpi}
+                    </button>
+                  )}
+                </div>
+                {kpis.map((k, idx) => (
+                  <div key={k.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <input
+                      disabled={isReadOnly}
+                      placeholder="Value (e.g. 174)"
+                      value={k.value}
+                      onChange={(e) =>
+                        setKpis((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x))
+                        )
+                      }
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold"
+                    />
+                    <input
+                      disabled={isReadOnly}
+                      placeholder="Label (EN)"
+                      value={k.label.en}
+                      onChange={(e) =>
+                        setKpis((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, label: { ...x.label, en: e.target.value } } : x
+                          )
+                        )
+                      }
+                      className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                    />
+                    <input
+                      disabled={isReadOnly}
+                      dir="rtl"
+                      placeholder="العنوان (AR)"
+                      value={k.label.ar}
+                      onChange={(e) =>
+                        setKpis((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, label: { ...x.label, ar: e.target.value } } : x
+                          )
+                        )
+                      }
+                      className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                    />
+                    <input
+                      disabled={isReadOnly}
+                      placeholder="Sublabel"
+                      value={isAr ? k.sublabel.ar : k.sublabel.en}
+                      onChange={(e) =>
+                        setKpis((prev) =>
+                          prev.map((x, i) =>
+                            i === idx
+                              ? {
+                                  ...x,
+                                  sublabel: isAr
+                                    ? { ...x.sublabel, ar: e.target.value }
+                                    : { ...x.sublabel, en: e.target.value },
+                                }
+                              : x
+                          )
+                        )
+                      }
+                      className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => setKpis((prev) => prev.filter((_, i) => i !== idx))}
+                      className="sm:col-span-1 p-1.5 text-rose-600 justify-self-end"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Coverage Stats & Dropdown Lists */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="font-bold text-[#0A2558]">
+                    {isAr ? "أرقام مخطط التغطية (Story Coverage)" : "Story Coverage Chart Numbers"}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] font-semibold text-emerald-700">{t.covered}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={isReadOnly}
+                        value={coverage.covered}
+                        onChange={(e) =>
+                          setCoverage({ ...coverage, covered: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-amber-700">{t.partlyCovered}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={isReadOnly}
+                        value={coverage.partlyCovered}
+                        onChange={(e) =>
+                          setCoverage({ ...coverage, partlyCovered: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-rose-700">{t.notCovered}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={isReadOnly}
+                        value={coverage.notCovered}
+                        onChange={(e) =>
+                          setCoverage({ ...coverage, notCovered: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="font-bold text-[#0A2558]">
+                    {isAr ? "القوائم المنسدلة (مفصولة بفاصلة)" : "Dropdown Lists (comma-separated)"}
+                  </div>
+                  <input
+                    disabled={isReadOnly}
+                    placeholder="Implementation Phases (Phase 1, Phase 2...)"
+                    value={(lists.phases || []).join(", ")}
+                    onChange={(e) =>
+                      setLists({
+                        ...lists,
+                        phases: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                  />
+                  <input
+                    disabled={isReadOnly}
+                    placeholder="Actors (KAM, Legal, Finance, Partner...)"
+                    value={(lists.actors || []).join(", ")}
+                    onChange={(e) =>
+                      setLists({
+                        ...lists,
+                        actors: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -830,6 +1190,57 @@ export default function AgendaBuilderSection({
                           </button>
                         </div>
                       </div>
+
+                      {/* Custom Item Inline Edit Fields */}
+                      {item.itemType === "custom" && (
+                        <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            disabled={isReadOnly}
+                            placeholder="Custom Title (EN)"
+                            value={item.customTitle?.en || ""}
+                            onChange={(e) =>
+                              setDraftItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id
+                                    ? {
+                                        ...x,
+                                        customTitle: {
+                                          en: e.target.value,
+                                          ar: x.customTitle?.ar || "",
+                                        },
+                                      }
+                                    : x
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            dir="rtl"
+                            disabled={isReadOnly}
+                            placeholder="عنوان البند (AR)"
+                            value={item.customTitle?.ar || ""}
+                            onChange={(e) =>
+                              setDraftItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id
+                                    ? {
+                                        ...x,
+                                        customTitle: {
+                                          en: x.customTitle?.en || "",
+                                          ar: e.target.value,
+                                        },
+                                      }
+                                    : x
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                        </div>
+                      )}
 
                       {/* Specific Requirement Checkboxes */}
                       {item.itemType === "library_topic" && topicReqs.length > 0 && (

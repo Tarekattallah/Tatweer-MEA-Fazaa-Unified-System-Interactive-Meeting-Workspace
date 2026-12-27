@@ -4,6 +4,7 @@ import {
   addOrUpdateParticipant,
   findUserByEmail,
   findUserById,
+  getMeetingRecord,
   logActivity,
   removeParticipant,
 } from "@/lib/v2Store";
@@ -18,6 +19,15 @@ export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const guard = await requireMeetingAccess(id, { hostOnly: true });
   if (guard.error) return guard.error;
+
+  const meeting = await getMeetingRecord(id);
+  if (!meeting) return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+  if (meeting.status === "completed" || meeting.status === "archived") {
+    return NextResponse.json(
+      { error: "Completed or archived meetings are read-only" },
+      { status: 409 }
+    );
+  }
 
   try {
     const body = (await request.json()) as {
@@ -75,6 +85,18 @@ export async function DELETE(request: Request, context: RouteContext) {
   const userId = searchParams.get("userId");
   if (!userId) {
     return NextResponse.json({ error: "userId is required" }, { status: 400 });
+  }
+
+  const meeting = await getMeetingRecord(id);
+  if (!meeting) return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+  if (meeting.status === "completed" || meeting.status === "archived") {
+    return NextResponse.json(
+      { error: "Completed or archived meetings are read-only" },
+      { status: 409 }
+    );
+  }
+  if (meeting.hostUserId === userId) {
+    return NextResponse.json({ error: "The meeting host cannot be removed" }, { status: 400 });
   }
 
   await removeParticipant(id, userId);

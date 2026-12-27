@@ -16,6 +16,7 @@ import {
   ListChecks,
   ListTodo,
   Lock,
+  Pencil,
   Sparkles,
   Tag,
 } from "lucide-react";
@@ -71,6 +72,7 @@ interface TopicWorkspaceProps {
   onNextTopic: () => void;
   onPrevTopic: () => void;
   onConvertDecisionToAction?: (req: ResolvedRequirement) => void;
+  onEditRequirement?: (req: ResolvedRequirement) => void;
 }
 
 const DISCUSSION_OPTIONS: DiscussionStatus[] = [
@@ -113,6 +115,7 @@ export default function TopicWorkspace({
   onNextTopic,
   onPrevTopic,
   onConvertDecisionToAction,
+  onEditRequirement,
 }: TopicWorkspaceProps) {
   const t = UI_TEXT[lang];
   const isAr = lang === "ar";
@@ -399,6 +402,16 @@ export default function TopicWorkspace({
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2">
+            {canManageMeeting && !isReadOnly && !presentationMode && onEditRequirement && (
+              <button
+                type="button"
+                onClick={() => onEditRequirement(req)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-[#0A2558]"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{isAr ? "تعديل المحتوى" : "Edit Content"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onExpandAllChange(!expandAll)}
