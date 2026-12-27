@@ -9,6 +9,7 @@ import type {
   NoteCategory,
   NoteTargetType,
   NoteVisibility,
+  WorkspaceSection,
 } from "@/types/meeting";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,8 @@ export async function POST(request: Request, context: RouteContext) {
       moduleId?: string;
       topicId?: string;
       requirementId?: string;
+      targetSection?: WorkspaceSection;
+      selectedSnippet?: string;
       targetElementType?: NoteTargetType;
       targetElementId?: string;
       targetElementTitle?: LocalizedText;
@@ -94,6 +97,8 @@ export async function POST(request: Request, context: RouteContext) {
       moduleId: body.moduleId,
       topicId: body.topicId,
       requirementId: body.requirementId,
+      targetSection: body.targetSection,
+      selectedSnippet: body.selectedSnippet?.trim().slice(0, 180) || undefined,
       targetElementType: body.targetElementType,
       targetElementId: body.targetElementId,
       targetElementTitle: body.targetElementTitle || {

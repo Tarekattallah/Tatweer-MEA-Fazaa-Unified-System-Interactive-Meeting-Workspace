@@ -50,6 +50,7 @@ interface NotesHubSectionProps {
   currentUser: PublicUser;
   canManageMeeting: boolean;
   lang: Lang;
+  initialTab?: HubTab;
   onDeepLinkNote: (note: ContextualNote) => void;
   onToggleResolved: (note: ContextualNote) => Promise<void>;
   onConvertToAction: (note: ContextualNote) => void;
@@ -63,6 +64,7 @@ export default function NotesHubSection({
   currentUser,
   canManageMeeting,
   lang,
+  initialTab,
   onDeepLinkNote,
   onToggleResolved,
   onConvertToAction,
@@ -70,7 +72,9 @@ export default function NotesHubSection({
   const t = UI_TEXT[lang];
   const isAr = lang === "ar";
 
-  const [activeTab, setActiveTab] = useState<HubTab>("all_notes");
+  const [activeTab, setActiveTab] = useState<HubTab>(
+    initialTab || (currentUser.role === "participant" ? "my_notes" : "all_notes")
+  );
   const [searchQ, setSearchQ] = useState("");
   const [filterTopicId, setFilterTopicId] = useState<string>("all");
   const [filterCategory, setFilterCategory] = useState<string>("all");
@@ -214,6 +218,12 @@ export default function NotesHubSection({
           </div>
         </div>
 
+        {note.selectedSnippet && (
+          <div className="mt-2.5 px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200/70 text-xs text-[#0A2558] line-clamp-2">
+            “{note.selectedSnippet}”
+          </div>
+        )}
+
         <p className="mt-3 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
           {note.content}
         </p>
@@ -223,10 +233,13 @@ export default function NotesHubSection({
           <button
             type="button"
             onClick={() => onDeepLinkNote(note)}
-            className="text-start inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F3E8C] hover:text-[#1B6CD6] hover:underline min-w-0"
+            className="text-start inline-flex items-center gap-1.5 text-xs font-bold text-[#0052CC] hover:text-[#061838] hover:underline min-w-0"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{pickText(note.contextTrail, lang)}</span>
+            <span className="no-print shrink-0 px-2 py-0.5 rounded-full bg-blue-100 text-[#061838] text-[10px] font-bold">
+              {isAr ? "اذهب للمكان" : "Show Beside"}
+            </span>
           </button>
 
           <div className="flex flex-wrap items-center gap-2 text-[11px]">

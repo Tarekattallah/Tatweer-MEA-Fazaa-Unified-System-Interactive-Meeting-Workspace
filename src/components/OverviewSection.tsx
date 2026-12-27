@@ -60,6 +60,10 @@ export default function OverviewSection({
     <div className="space-y-6">
       {/* Executive Hero Banner */}
       <div
+        id="el-overview-hero"
+        data-note-type="module"
+        data-note-title-en="Meeting Overview"
+        data-note-title-ar="نظرة عامة على الاجتماع"
         className="rounded-3xl bg-[#071936] text-white p-6 sm:p-8 shadow-xl relative overflow-hidden"
         style={{
           backgroundImage:
@@ -135,6 +139,10 @@ export default function OverviewSection({
           {meeting.overviewKpis.map((kpi) => (
             <div
               key={kpi.id}
+              id={`el-overview-${kpi.id}`}
+              data-note-type="module"
+              data-note-title-en={kpi.label.en}
+              data-note-title-ar={kpi.label.ar}
               className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"
             >
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -151,7 +159,13 @@ export default function OverviewSection({
 
       {/* Story Coverage + Source Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div
+          id="el-overview-coverage"
+          data-note-type="diagram"
+          data-note-title-en="User Stories Coverage"
+          data-note-title-ar="تغطية قصص المستخدمين"
+          className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+        >
           <h3 className="text-sm font-bold text-[#0A2558]">{t.storyCoverageTitle}</h3>
           <div className="h-4 rounded-full overflow-hidden flex bg-slate-100">
             <div
@@ -183,7 +197,13 @@ export default function OverviewSection({
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <div
+          id="el-overview-sources"
+          data-note-type="diagram"
+          data-note-title-en="Requirements by Source"
+          data-note-title-ar="المتطلبات حسب المصدر"
+          className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3"
+        >
           <h3 className="text-sm font-bold text-[#0A2558]">{t.sourceBreakdown}</h3>
           <div className="space-y-2.5">
             {Object.entries(sourceCounts).map(([src, cnt]) => (

@@ -2,13 +2,20 @@
 
 import React from "react";
 import { MessageSquarePlus } from "lucide-react";
-import type { Lang, LocalizedText, NoteTargetType } from "@/types/meeting";
+import type {
+  Lang,
+  LocalizedText,
+  NoteTargetType,
+  WorkspaceSection,
+} from "@/types/meeting";
 import { UI_TEXT } from "@/lib/i18n";
 
 export interface NoteTargetContext {
   moduleId?: string;
   topicId?: string;
   requirementId?: string;
+  targetSection?: WorkspaceSection;
+  selectedSnippet?: string;
   targetElementType: NoteTargetType;
   targetElementId: string;
   targetElementTitle: LocalizedText;

@@ -181,6 +181,10 @@ export default function DecisionsBoard({
             return (
               <div
                 key={req.id}
+                id={`el-dec-${req.id}`}
+                data-note-type="decision"
+                data-note-title-en={`Decision: ${req.code} — ${req.title.en}`}
+                data-note-title-ar={`قرار: ${req.code} — ${req.title.ar}`}
                 className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

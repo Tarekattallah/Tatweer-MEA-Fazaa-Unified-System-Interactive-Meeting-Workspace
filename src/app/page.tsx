@@ -63,6 +63,8 @@ import MeetingSummarySection from "@/components/MeetingSummarySection";
 import AgendaBuilderSection from "@/components/AgendaBuilderSection";
 import MasterLibrarySection from "@/components/MasterLibrarySection";
 import NotesDrawer from "@/components/NotesDrawer";
+import QuickTripleClickComposer from "@/components/QuickTripleClickComposer";
+import InlineNoteCallout from "@/components/InlineNoteCallout";
 import type { NoteTargetContext } from "@/components/NoteTrigger";
 
 function targetTypeToStep(type: NoteTargetType): number {
@@ -118,9 +120,17 @@ export default function FazaaWorkspacePage() {
   const noteDraftDirtyRef = useRef(false);
   const lastAppliedPresTimestampRef = useRef<string>("");
 
-  // Contextual Notes Drawer & Deep-Link Highlighting
+  // Contextual Notes Drawer, Triple-Click Quick Composer & Anchored Inline Callout
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTarget, setDrawerTarget] = useState<NoteTargetContext | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickTarget, setQuickTarget] = useState<NoteTargetContext | null>(null);
+  const [quickAnchor, setQuickAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [pinnedNoteId, setPinnedNoteId] = useState<string | null>(null);
+  const [notesHubKey, setNotesHubKey] = useState(0);
+  const [notesHubInitialTab, setNotesHubInitialTab] = useState<"my_notes" | "all_notes" | undefined>(
+    undefined
+  );
   const [highlightedElementId, setHighlightedElementId] = useState<string | null>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -265,9 +275,10 @@ export default function FazaaWorkspacePage() {
 
         if (!silent) {
 
-          // If deep-link URL params are present, open Requirements & scroll/highlight!
-          if (urlTopic || urlReq || urlEl) {
-            setSection("requirements");
+          // If deep-link URL params are present, jump straight to target section & show note beside element!
+          if (urlTopic || urlReq || urlEl || urlNote) {
+            const found = urlNote ? data.notes.find((n) => n.id === urlNote) : undefined;
+            setSection(found?.targetSection || "requirements");
             if (urlEl) {
               setHighlightedElementId(urlEl);
               setTimeout(() => {
@@ -275,24 +286,11 @@ export default function FazaaWorkspacePage() {
                   .getElementById(`el-${urlEl}`)
                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
               }, 350);
-              setTimeout(() => setHighlightedElementId(null), 4500);
+              setTimeout(() => setHighlightedElementId(null), 5500);
             }
-            if (urlNote) {
-              const found = data.notes.find((n) => n.id === urlNote);
-              if (found) {
-                setHighlightedNoteId(found.id);
-                setDrawerTarget({
-                  moduleId: found.moduleId,
-                  topicId: found.topicId,
-                  requirementId: found.requirementId,
-                  targetElementType: found.targetElementType,
-                  targetElementId: found.targetElementId,
-                  targetElementTitle: found.targetElementTitle,
-                  contextTrail: found.contextTrail,
-                  contentVersion: found.contentVersion,
-                });
-                setDrawerOpen(true);
-              }
+            if (found) {
+              setHighlightedNoteId(found.id);
+              setPinnedNoteId(found.id);
             }
           }
         }
@@ -534,8 +532,8 @@ export default function FazaaWorkspacePage() {
     content: string;
     category: NoteCategory;
     visibility: NoteVisibility;
-  }): Promise<boolean> => {
-    if (!activeMeetingId) return false;
+  }): Promise<ContextualNote | null> => {
+    if (!activeMeetingId) return null;
     setSaveState("saving");
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/notes`, {
@@ -543,6 +541,7 @@ export default function FazaaWorkspacePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...payload.target,
+          targetSection: payload.target.targetSection || section,
           content: payload.content,
           category: payload.category,
           visibility: payload.visibility,
@@ -550,17 +549,17 @@ export default function FazaaWorkspacePage() {
       });
       if (!res.ok) {
         setSaveState("error");
-        return false;
+        return null;
       }
       const data = await res.json();
       setWorkspace((prev) =>
         prev ? { ...prev, notes: [data.note, ...prev.notes] } : prev
       );
       setSaveState("saved");
-      return true;
+      return data.note as ContextualNote;
     } catch {
       setSaveState("error");
-      return false;
+      return null;
     }
   };
 
@@ -735,20 +734,156 @@ export default function FazaaWorkspacePage() {
     });
   };
 
-  // EPIC 04 TASK 04.03: Clickable Deep Linking from any Note!
+  // Triple-Click Anywhere in Workspace Content -> Open Quick Note Composer at Exact Location!
+  const handleWorkspaceTripleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.detail !== 3 || !workspace) return;
+    if (section === "notes" || section === "builder" || section === "library") return;
+
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget) return;
+    if (
+      rawTarget.closest(
+        "input, textarea, select, button, a, [contenteditable='true'], [data-ignore-triple-click='true']"
+      )
+    ) {
+      return;
+    }
+
+    // Clear accidental browser triple-click selection highlight
+    window.getSelection()?.removeAllRanges();
+
+    const annotatedEl = rawTarget.closest("[id^='el-']") as HTMLElement | null;
+    const rawSnippet = (rawTarget.innerText || rawTarget.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140);
+
+    const currTopic = workspace.agenda.find((a) => a.topicId === activeTopicId);
+    const currReq = currTopic?.requirements.find((r) => r.id === activeReqId);
+
+    let targetElementId = annotatedEl ? annotatedEl.id.replace(/^el-/, "") : "";
+    let targetElementType: NoteTargetType =
+      (annotatedEl?.dataset.noteType as NoteTargetType) || "requirement";
+    let titleEn = annotatedEl?.dataset.noteTitleEn || "";
+    let titleAr = annotatedEl?.dataset.noteTitleAr || "";
+
+    if (!targetElementId) {
+      if (section === "requirements" && currReq) {
+        targetElementId = `req-${currReq.id}`;
+        targetElementType = "requirement";
+        titleEn = `${currReq.code}: ${currReq.title.en}`;
+        titleAr = `${currReq.code}: ${currReq.title.ar}`;
+      } else {
+        targetElementId = `overview-hero`;
+        targetElementType = "module";
+        titleEn = `Section: ${section}`;
+        titleAr = `القسم: ${section}`;
+      }
+    }
+
+    // Derive human-friendly title if element is one of the known step/req/workflow IDs
+    if (!titleEn) {
+      if (targetElementId.endsWith("-current-state")) {
+        targetElementType = "current_state";
+        titleEn = "Current State";
+        titleAr = "الوضع الحالي";
+      } else if (targetElementId.endsWith("-requested-change")) {
+        targetElementType = "requested_change";
+        titleEn = "Requested Change";
+        titleAr = "التعديل المطلوب";
+      } else if (targetElementId.endsWith("-proposed-implementation")) {
+        targetElementType = "proposed_implementation";
+        titleEn = "Proposed Implementation";
+        titleAr = "التصور المقترح";
+      } else if (targetElementId.endsWith("-impact-analysis")) {
+        targetElementType = "impact_analysis";
+        titleEn = "Impact Analysis";
+        titleAr = "تحليل الأثر";
+      } else if (targetElementId.endsWith("-decision")) {
+        targetElementType = "decision";
+        titleEn = "Business Decision";
+        titleAr = "القرار المطلوب";
+      } else if (targetElementId.includes("-wf-")) {
+        targetElementType = "workflow_step";
+        titleEn = rawSnippet.slice(0, 60) || "Workflow Step";
+        titleAr = rawSnippet.slice(0, 60) || "خطوة مسار عمل";
+      } else if (targetElementId.includes("-q-")) {
+        targetElementType = "decision_question";
+        titleEn = "Decision Question";
+        titleAr = "سؤال قرار";
+      } else if (targetElementId.includes("-ba-")) {
+        targetElementType = "before_after";
+        titleEn = "Before vs. After";
+        titleAr = "مقارنة قبل وبعد";
+      } else if (targetElementId.startsWith("agenda-")) {
+        targetElementType = "agenda_item";
+        const ag = workspace.agenda.find((a) => `agenda-${a.agendaItemId}` === targetElementId);
+        titleEn = ag?.title.en || "Agenda Item";
+        titleAr = ag?.title.ar || "بند أجندة";
+      } else if (targetElementId.startsWith("topic-")) {
+        targetElementType = "topic";
+        titleEn = currTopic?.title.en || "Topic";
+        titleAr = currTopic?.title.ar || "المحور";
+      } else if (currReq) {
+        targetElementType = "requirement";
+        titleEn = `${currReq.code}: ${currReq.title.en}`;
+        titleAr = `${currReq.code}: ${currReq.title.ar}`;
+      } else {
+        titleEn = rawSnippet.slice(0, 60) || "Meeting Content";
+        titleAr = rawSnippet.slice(0, 60) || "محتوى الاجتماع";
+      }
+    }
+
+    const trailEn =
+      section === "requirements" && currTopic && currReq
+        ? `${currTopic.moduleTag} → ${currTopic.title.en} → ${currReq.code}: ${currReq.title.en} → ${titleEn}`
+        : `${UI_TEXT.en.nav[section]} → ${titleEn}`;
+    const trailAr =
+      section === "requirements" && currTopic && currReq
+        ? `${currTopic.moduleTag} ← ${currTopic.title.ar} ← ${currReq.code}: ${currReq.title.ar} ← ${titleAr}`
+        : `${UI_TEXT.ar.nav[section]} ← ${titleAr}`;
+
+    setPinnedNoteId(null);
+    setQuickTarget({
+      moduleId: currReq?.moduleId || currTopic?.moduleId,
+      topicId: section === "requirements" || section === "workflows" ? currTopic?.topicId : undefined,
+      requirementId: section === "requirements" || section === "workflows" ? currReq?.id : undefined,
+      targetSection: section,
+      selectedSnippet: rawSnippet || undefined,
+      targetElementType,
+      targetElementId,
+      targetElementTitle: { en: titleEn, ar: titleAr },
+      contextTrail: { en: trailEn, ar: trailAr },
+      contentVersion: currReq?.version || 1,
+    });
+    setQuickAnchor({ x: e.clientX, y: e.clientY });
+    setQuickOpen(true);
+  };
+
+  // EPIC 04 TASK 04.03: Clickable Deep Linking -> Jumps straight to element & displays Note RIGHT BESIDE IT!
   const handleDeepLinkNote = (note: ContextualNote) => {
     if (!workspace) return;
     if (!workspace.canControlPresentation) setFollowPresenter(false);
 
     const step = targetTypeToStep(note.targetElementType);
+    const resolvedSection: WorkspaceSection =
+      note.targetSection ||
+      (note.targetElementType === "agenda_item"
+        ? "agenda"
+        : note.targetElementId.startsWith("overview-")
+        ? "overview"
+        : note.targetElementId.startsWith("dec-")
+        ? "decisions"
+        : note.topicId && workspace.agenda.some((a) => a.topicId === note.topicId)
+        ? "requirements"
+        : "agenda");
+
     if (note.topicId && workspace.agenda.some((a) => a.topicId === note.topicId)) {
       setActiveTopicId(note.topicId);
       if (note.requirementId) setActiveReqId(note.requirementId);
       setActiveStep(step);
-      setSection(note.targetElementType === "agenda_item" ? "agenda" : "requirements");
-    } else {
-      setSection("agenda");
     }
+    setSection(resolvedSection);
 
     // Update shareable URL deep link cleanly
     if (typeof window !== "undefined") {
@@ -762,26 +897,17 @@ export default function FazaaWorkspacePage() {
       window.history.replaceState({}, "", url.toString());
     }
 
+    setDrawerOpen(false);
     setHighlightedElementId(note.targetElementId);
     setHighlightedNoteId(note.id);
-    setDrawerTarget({
-      moduleId: note.moduleId,
-      topicId: note.topicId,
-      requirementId: note.requirementId,
-      targetElementType: note.targetElementType,
-      targetElementId: note.targetElementId,
-      targetElementTitle: note.targetElementTitle,
-      contextTrail: note.contextTrail,
-      contentVersion: note.contentVersion,
-    });
-    setDrawerOpen(true);
+    setPinnedNoteId(note.id);
 
     setTimeout(() => {
       document
         .getElementById(`el-${note.targetElementId}`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 220);
-    setTimeout(() => setHighlightedElementId(null), 4500);
+    }, 240);
+    setTimeout(() => setHighlightedElementId(null), 5500);
   };
 
   const handleDuplicateMeeting = async () => {
@@ -1157,6 +1283,27 @@ export default function FazaaWorkspacePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {/* One-click My Notes Report button */}
+            {workspace && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPinnedNoteId(null);
+                  setNotesHubInitialTab("my_notes");
+                  setNotesHubKey((k) => k + 1);
+                  setSection("notes");
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold transition"
+                title={isAr ? "عرض تقرير كل الملاحظات التي كتبتها وأماكنها" : "View report of all notes you wrote and their exact locations"}
+              >
+                <MessageSquareText className="w-3.5 h-3.5 text-amber-700" />
+                <span>{isAr ? "تقرير ملاحظاتي" : "My Notes Report"}</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-extrabold">
+                  {workspace.notes.filter((n) => n.authorUserId === user.id).length}
+                </span>
+              </button>
+            )}
+
             {/* Follow Presenter vs Independent View Controls for Participants */}
             {workspace && !workspace.canControlPresentation && (
               <>
@@ -1302,8 +1449,26 @@ export default function FazaaWorkspacePage() {
           </div>
         )}
 
+        {/* Subtle Triple-Click Hint Strip */}
+        {workspace && section !== "notes" && section !== "builder" && section !== "library" && (
+          <div className="no-print bg-blue-50/70 border-b border-blue-100 px-3 sm:px-5 py-1.5 text-[11px] text-[#0A2558] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              💡{" "}
+              {isAr
+                ? "اضغط 3 مرات سريعة (Triple-Click) على أي نص أو عنصر لفتح ملاحظة فورية في مكانه."
+                : "Tip: Triple-click any text or section to drop an instant contextual note right on that spot."}
+            </span>
+            {user.currentVisit && (
+              <span className="font-bold text-indigo-800">
+                {user.fullName} · {isAr ? `الزيارة v${user.currentVisit.visitVersion}` : `Visit v${user.currentVisit.visitVersion}`}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Main Workspace Body */}
         <main
+          onClick={handleWorkspaceTripleClick}
           className={`flex-1 w-full mx-auto tatweer-lattice ${
             presentationMode ? "max-w-6xl p-4 sm:p-8" : "max-w-7xl p-3 sm:p-6"
           }`}
@@ -1428,6 +1593,7 @@ export default function FazaaWorkspacePage() {
 
               {section === "notes" && (
                 <NotesHubSection
+                  key={notesHubKey}
                   meeting={workspace.meeting}
                   agenda={workspace.agenda}
                   notes={workspace.notes}
@@ -1435,6 +1601,7 @@ export default function FazaaWorkspacePage() {
                   currentUser={user}
                   canManageMeeting={workspace.canManageMeeting}
                   lang={lang}
+                  initialTab={notesHubInitialTab}
                   onDeepLinkNote={handleDeepLinkNote}
                   onToggleResolved={async (note) => {
                     await handleUpdateNote(note.id, { resolved: !note.resolved });
@@ -1513,6 +1680,74 @@ export default function FazaaWorkspacePage() {
         </main>
       </div>
 
+      {/* Quick Triple-Click Floating Note Composer */}
+      {workspace && (
+        <QuickTripleClickComposer
+          open={quickOpen}
+          target={quickTarget}
+          anchorPoint={quickAnchor}
+          currentUser={user}
+          lang={lang}
+          onClose={() => {
+            setQuickOpen(false);
+            noteDraftDirtyRef.current = false;
+          }}
+          onDraftDirtyChange={(dirty) => {
+            noteDraftDirtyRef.current = dirty;
+          }}
+          onSubmitNote={async (payload) => {
+            const created = await handleCreateNote(payload);
+            if (created) {
+              setPinnedNoteId(created.id);
+              setHighlightedElementId(created.targetElementId);
+              setTimeout(() => setHighlightedElementId(null), 4000);
+              showToast(
+                isAr
+                  ? `تم حفظ ملاحظتك (v${created.visitVersion || 1}) بجانب العنصر`
+                  : `Note saved (v${created.visitVersion || 1}) beside this element`
+              );
+              return true;
+            }
+            return false;
+          }}
+        />
+      )}
+
+      {/* Anchored Inline Note Callout (Shows Note RIGHT BESIDE the Target Element!) */}
+      {workspace && pinnedNoteId && (() => {
+        const pinned = workspace.notes.find((n) => n.id === pinnedNoteId) || null;
+        if (!pinned) return null;
+        const siblings = workspace.notes.filter(
+          (n) => n.targetElementId === pinned.targetElementId
+        );
+        return (
+          <InlineNoteCallout
+            note={pinned}
+            siblingNotes={siblings}
+            lang={lang}
+            onClose={() => setPinnedNoteId(null)}
+            onSelectSibling={(nextNote) => setPinnedNoteId(nextNote.id)}
+            onOpenDrawer={(targetNote) => {
+              setPinnedNoteId(null);
+              setHighlightedNoteId(targetNote.id);
+              setDrawerTarget({
+                moduleId: targetNote.moduleId,
+                topicId: targetNote.topicId,
+                requirementId: targetNote.requirementId,
+                targetSection: targetNote.targetSection,
+                selectedSnippet: targetNote.selectedSnippet,
+                targetElementType: targetNote.targetElementType,
+                targetElementId: targetNote.targetElementId,
+                targetElementTitle: targetNote.targetElementTitle,
+                contextTrail: targetNote.contextTrail,
+                contentVersion: targetNote.contentVersion,
+              });
+              setDrawerOpen(true);
+            }}
+          />
+        );
+      })()}
+
       {/* Contextual Notes Side Panel / Mobile Bottom Sheet */}
       {workspace && (
         <NotesDrawer
@@ -1530,7 +1765,7 @@ export default function FazaaWorkspacePage() {
           onDraftDirtyChange={(dirty) => {
             noteDraftDirtyRef.current = dirty;
           }}
-          onCreateNote={handleCreateNote}
+          onCreateNote={async (payload) => Boolean(await handleCreateNote(payload))}
           onUpdateNote={handleUpdateNote}
           onDeleteNote={handleDeleteNote}
           onConvertToAction={handleConvertNoteToAction}
