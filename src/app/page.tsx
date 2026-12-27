@@ -23,6 +23,7 @@ import {
   Radio,
   SlidersHorizontal,
   Users,
+  Wand2,
   Wifi,
   WifiOff,
   X,
@@ -68,9 +69,11 @@ import NotesDrawer from "@/components/NotesDrawer";
 import QuickTripleClickComposer from "@/components/QuickTripleClickComposer";
 import InlineNoteCallout from "@/components/InlineNoteCallout";
 import { RequirementEditorModal } from "@/components/RequirementEditorModal";
+import SmartMeetingGeneratorModal from "@/components/SmartMeetingGeneratorModal";
 import type { NoteTargetContext } from "@/components/NoteTrigger";
 
-function targetTypeToStep(type: NoteTargetType): number {
+function targetTypeToStep(type: NoteTargetType, targetElementId?: string): number {
+  if (targetElementId?.startsWith("screen-")) return 0;
   switch (type) {
     case "current_state":
       return 0;
@@ -138,6 +141,7 @@ export default function FazaaWorkspacePage() {
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const [editingLiveReq, setEditingLiveReq] = useState<MasterRequirement | null>(null);
   const [masterTopicsCache, setMasterTopicsCache] = useState<MasterTopic[]>([]);
+  const [showSmartGenerator, setShowSmartGenerator] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const t = UI_TEXT[lang];
@@ -870,7 +874,7 @@ export default function FazaaWorkspacePage() {
     if (!workspace) return;
     if (!workspace.canControlPresentation) setFollowPresenter(false);
 
-    const step = targetTypeToStep(note.targetElementType);
+    const step = targetTypeToStep(note.targetElementType, note.targetElementId);
     const resolvedSection: WorkspaceSection =
       note.targetSection ||
       (note.targetElementType === "agenda_item"
@@ -998,8 +1002,12 @@ export default function FazaaWorkspacePage() {
   };
 
   const handleSaveLiveReq = async (reqObj: MasterRequirement) => {
-    const res = await fetch("/api/master/requirements", {
-      method: "POST",
+    const isMeetingScoped = reqObj.id.startsWith("gen-req-");
+    const url = isMeetingScoped
+      ? `/api/meetings/${encodeURIComponent(activeMeetingId)}/requirements/${encodeURIComponent(reqObj.id)}`
+      : "/api/master/requirements";
+    const res = await fetch(url, {
+      method: isMeetingScoped ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(reqObj),
     });
@@ -1142,6 +1150,24 @@ export default function FazaaWorkspacePage() {
               </option>
             ))}
           </select>
+
+          {isHostOrAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowSmartGenerator(true);
+                setMobileMenuOpen(false);
+              }}
+              className="mt-2.5 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-[#E5B94B] to-amber-400 hover:brightness-105 text-[#061838] text-xs font-extrabold shadow-sm transition"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>
+                {isAr
+                  ? "توليد اجتماع ذكي (Personas)"
+                  : "Smart Story Meeting Generator"}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1712,6 +1738,7 @@ export default function FazaaWorkspacePage() {
                   onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
                   onDuplicateMeeting={handleDuplicateMeeting}
                   onDeleteMeeting={handleDeleteCurrentMeeting}
+                  onOpenSmartGenerator={() => setShowSmartGenerator(true)}
                   onCreateNewMeeting={handleCreateNewMeeting}
                 />
               )}
@@ -1796,6 +1823,24 @@ export default function FazaaWorkspacePage() {
           />
         );
       })()}
+
+      {/* Smart Persona & User Story Meeting Generator Modal */}
+      {isHostOrAdmin && (
+        <SmartMeetingGeneratorModal
+          open={showSmartGenerator}
+          lang={lang}
+          onClose={() => setShowSmartGenerator(false)}
+          onGenerated={async (newMeeting, summary) => {
+            await loadMeetings(newMeeting.id);
+            setSection("requirements");
+            showToast(
+              isAr
+                ? `تم إنشاء اجتماع مخصص: ${summary.topicsCount} محاور · ${summary.requirementsCount} قصة · ${summary.screenshotsCount} لقطة شاشة`
+                : `Dedicated meeting ready: ${summary.topicsCount} topics · ${summary.requirementsCount} stories · ${summary.screenshotsCount} annotated screens`
+            );
+          }}
+        />
+      )}
 
       {/* Live Admin Requirement / Workflow / Before-After Editor Modal */}
       {workspace && editingLiveReq && (

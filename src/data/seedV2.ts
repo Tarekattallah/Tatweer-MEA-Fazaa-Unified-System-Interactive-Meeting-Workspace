@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { computeInitials, getConfiguredAdminCredentials, hashPassword } from "@/lib/auth";
 import { DEFAULT_CONFIG_LISTS } from "@/data/seedMeeting";
+import { LIVE_SCREENSHOTS } from "@/data/liveScreenshots";
 import type {
   ActivityHistoryEntry,
   ContextualNote,
@@ -385,6 +386,19 @@ export function createSeedMasterLibrary(): {
           },
         },
       ],
+      screenshots: LIVE_SCREENSHOTS.filter(
+        (s) => s.id === "screen-ws-membership" || s.id === "screen-ws-home"
+      ).map((s) => ({
+        id: `${s.id}-req-01`,
+        imageUrl: s.imageUrl,
+        title: s.title,
+        caption: s.caption,
+        portal: s.portal,
+        liveUrl: s.liveUrl,
+        badge: s.badge,
+        callouts: s.callouts,
+      })),
+      liveUrl: "http://localhost:4500/membership",
       updatedAt: now,
     },
     {

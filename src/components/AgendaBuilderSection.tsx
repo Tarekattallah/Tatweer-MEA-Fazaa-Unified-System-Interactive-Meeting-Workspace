@@ -18,6 +18,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Wand2,
 } from "lucide-react";
 import type {
   ConfigLists,
@@ -46,6 +47,7 @@ interface AgendaBuilderSectionProps {
   onRefreshWorkspace: () => Promise<void>;
   onDuplicateMeeting: () => Promise<void>;
   onDeleteMeeting: () => Promise<void>;
+  onOpenSmartGenerator?: () => void;
   onCreateNewMeeting: (payload: {
     titleEn: string;
     titleAr: string;
@@ -73,6 +75,7 @@ export default function AgendaBuilderSection({
   onRefreshWorkspace,
   onDuplicateMeeting,
   onDeleteMeeting,
+  onOpenSmartGenerator,
   onCreateNewMeeting,
 }: AgendaBuilderSectionProps) {
   const t = UI_TEXT[lang];
@@ -431,6 +434,16 @@ export default function AgendaBuilderSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenSmartGenerator && (
+            <button
+              type="button"
+              onClick={onOpenSmartGenerator}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0A2558] to-[#1B6CD6] hover:opacity-95 text-white text-xs font-bold shadow-sm"
+            >
+              <Wand2 className="w-3.5 h-3.5 text-amber-300" />
+              {isAr ? "توليد اجتماع ذكي (Personas & Stories)" : "Smart Story Meeting Generator"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowNewModal(true)}

@@ -108,6 +108,37 @@ export interface BeforeAfterItem {
   after: LocalizedText;
 }
 
+export interface ScreenCallout {
+  id: string;
+  /** Horizontal position in percent (0..100) */
+  x: number;
+  /** Vertical position in percent (0..100) */
+  y: number;
+  title: LocalizedText;
+  detail: LocalizedText;
+  tone?: "blue" | "gold" | "emerald" | "rose";
+}
+
+export interface ScreenAttachment {
+  id: string;
+  imageUrl: string;
+  title: LocalizedText;
+  caption: LocalizedText;
+  portal: string;
+  liveUrl?: string;
+  badge?: LocalizedText;
+  callouts?: ScreenCallout[];
+}
+
+export interface StoryTestCase {
+  id: string;
+  title: string;
+  type: string;
+  precondition?: string;
+  steps?: string;
+  expected?: string;
+}
+
 // ================================
 // EPIC 01 & 06: Master Library Entities
 // ================================
@@ -164,6 +195,19 @@ export interface MasterRequirement {
   showWorkflow: boolean;
   workflowTitle?: LocalizedText;
   workflow: WorkflowStep[];
+  /** Optional rich User Story / Live Portal metadata (for generated meeting packages & live demos) */
+  personaId?: string;
+  personaName?: LocalizedText;
+  portal?: string;
+  epicTitle?: string;
+  featureTitle?: string;
+  inScope?: string[];
+  outScope?: string[];
+  validations?: string[];
+  testCases?: StoryTestCase[];
+  screenshots?: ScreenAttachment[];
+  liveUrl?: string;
+  storyOrigin?: "master" | "excel_updated" | "live_discovery";
   updatedAt: string;
 }
 
@@ -175,6 +219,8 @@ export interface MeetingAgendaItem {
   meetingId: string;
   order: number;
   itemType: "library_topic" | "custom";
+  /** True when generated specifically for this isolated meeting package (not pulled from Master Library) */
+  isMeetingScoped?: boolean;
   moduleId?: string;
   topicId?: string;
   selectedRequirementIds: string[];

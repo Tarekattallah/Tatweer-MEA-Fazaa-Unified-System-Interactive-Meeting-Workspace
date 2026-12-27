@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Monitor, Plus, Trash2, X } from "lucide-react";
 import type {
   ConfigLists,
   Lang,
@@ -10,6 +10,7 @@ import type {
   MasterTopic,
 } from "@/types/meeting";
 import { pickText, UI_TEXT } from "@/lib/i18n";
+import { LIVE_SCREENSHOTS } from "@/data/liveScreenshots";
 
 interface RequirementEditorModalProps {
   initial?: MasterRequirement | null;
@@ -853,6 +854,178 @@ export function RequirementEditorModal({
                       setForm({ ...form, workflow: next });
                     }}
                     className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Annotated Live Screenshots & Custom Visuals */}
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-[#061838]">
+                <Monitor className="w-4 h-4 text-[#1B6CD6]" />
+                <span>
+                  {isAr
+                    ? `لقطات الشاشة المشروحة (${(form.screenshots || []).length})`
+                    : `Annotated Portal Screenshots (${(form.screenshots || []).length})`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    screenshots: [
+                      ...(form.screenshots || []),
+                      {
+                        id: `custom-scr-${Date.now()}`,
+                        imageUrl: "/screens/ws-home.png",
+                        title: emptyLoc("Custom Portal Screen", "لقطة شاشة مخصصة"),
+                        caption: emptyLoc(
+                          "Annotated view of the live screen.",
+                          "شرح توضيحي للشاشة الحية."
+                        ),
+                        portal: "Fazaa Portal",
+                        callouts: [],
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-xs hover:bg-blue-50"
+              >
+                <Plus className="w-3 h-3" /> {isAr ? "إضافة رابط صورة" : "Add Custom Screen"}
+              </button>
+            </div>
+
+            {/* Quick Pick from Captured Live Fazaa Screens */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 me-1">
+                {isAr ? "إرفاق سريع من لقطات فزعة الحية:" : "Quick-attach live Fazaa screen:"}
+              </span>
+              {LIVE_SCREENSHOTS.map((scr) => {
+                const alreadyAdded = (form.screenshots || []).some(
+                  (s) => s.imageUrl === scr.imageUrl
+                );
+                return (
+                  <button
+                    key={scr.id}
+                    type="button"
+                    onClick={() => {
+                      if (alreadyAdded) {
+                        setForm({
+                          ...form,
+                          screenshots: (form.screenshots || []).filter(
+                            (s) => s.imageUrl !== scr.imageUrl
+                          ),
+                        });
+                      } else {
+                        setForm({
+                          ...form,
+                          screenshots: [
+                            ...(form.screenshots || []),
+                            {
+                              id: `${scr.id}-${Date.now()}`,
+                              imageUrl: scr.imageUrl,
+                              title: scr.title,
+                              caption: scr.caption,
+                              portal: scr.portal,
+                              liveUrl: scr.liveUrl,
+                              badge: scr.badge,
+                              callouts: scr.callouts,
+                            },
+                          ],
+                        });
+                      }
+                    }}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                      alreadyAdded
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-white text-slate-700 border-slate-200 hover:border-[#1B6CD6]"
+                    }`}
+                  >
+                    {alreadyAdded ? "✓ " : "+ "}
+                    {scr.portal}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(form.screenshots || []).map((scr, idx) => (
+              <div
+                key={scr.id}
+                className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#061838]">
+                    #{idx + 1} · {scr.portal} ({scr.callouts?.length || 0}{" "}
+                    {isAr ? "نقطة شرح" : "callouts"})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        screenshots: (form.screenshots || []).filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Image URL (e.g. /screens/ws-membership.png)"
+                    value={scr.imageUrl}
+                    onChange={(e) => {
+                      const next = [...(form.screenshots || [])];
+                      next[idx] = { ...next[idx], imageUrl: e.target.value };
+                      setForm({ ...form, screenshots: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Portal / Live URL label"
+                    value={scr.portal}
+                    onChange={(e) => {
+                      const next = [...(form.screenshots || [])];
+                      next[idx] = { ...next[idx], portal: e.target.value };
+                      setForm({ ...form, screenshots: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    placeholder={`Screen Title (${editLang.toUpperCase()})`}
+                    value={scr.title[editLang]}
+                    onChange={(e) => {
+                      const next = [...(form.screenshots || [])];
+                      next[idx] = {
+                        ...next[idx],
+                        title: { ...next[idx].title, [editLang]: e.target.value },
+                      };
+                      setForm({ ...form, screenshots: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
+                  />
+                  <input
+                    type="text"
+                    dir={editLang === "ar" ? "rtl" : "ltr"}
+                    placeholder={`Screen Caption (${editLang.toUpperCase()})`}
+                    value={scr.caption[editLang]}
+                    onChange={(e) => {
+                      const next = [...(form.screenshots || [])];
+                      next[idx] = {
+                        ...next[idx],
+                        caption: { ...next[idx].caption, [editLang]: e.target.value },
+                      };
+                      setForm({ ...form, screenshots: next });
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                   />
                 </div>
               </div>

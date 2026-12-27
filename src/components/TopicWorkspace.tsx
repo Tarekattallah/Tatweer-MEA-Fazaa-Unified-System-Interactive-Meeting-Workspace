@@ -10,15 +10,19 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  ExternalLink,
   FileText,
+  FlaskConical,
   History,
   Layers,
   ListChecks,
   ListTodo,
   Lock,
   Pencil,
+  ShieldCheck,
   Sparkles,
   Tag,
+  Users,
 } from "lucide-react";
 import type {
   ConfigLists,
@@ -36,6 +40,7 @@ import {
 } from "@/lib/i18n";
 import AnimatedWorkflow from "@/components/AnimatedWorkflow";
 import BeforeAfterPanel from "@/components/BeforeAfterPanel";
+import ScreenGallery from "@/components/ScreenGallery";
 import NoteTrigger, { type NoteTargetContext } from "@/components/NoteTrigger";
 
 interface TopicWorkspaceProps {
@@ -385,6 +390,34 @@ export default function TopicWorkspace({
               >
                 {decMeta[lang]}
               </span>
+              {req.personaName && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#0F3E8C]">
+                  <Users className="w-3 h-3" />
+                  {pickText(req.personaName, lang)}
+                </span>
+              )}
+              {req.portal && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700">
+                  {req.portal}
+                </span>
+              )}
+              {req.storyOrigin === "live_discovery" && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900">
+                  <Sparkles className="w-3 h-3" />
+                  {isAr ? "اكتشاف حي بالموقع" : "Live Portal Discovery"}
+                </span>
+              )}
+              {req.liveUrl && (
+                <a
+                  href={req.liveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="no-print inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>{isAr ? "فتح الشاشة الحية" : "Open Live Screen"}</span>
+                </a>
+              )}
               {req.isArchivedSnapshot && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
                   {isAr ? "لقطة تاريخية محفوظة" : "Historical Snapshot"}
@@ -628,15 +661,35 @@ export default function TopicWorkspace({
               {/* Expanded Step Content */}
               {open && (
                 <div className="px-4 sm:px-6 pb-5 pt-2 border-t border-slate-100 space-y-4">
-                  {/* Step 0: Current State */}
+                  {/* Step 0: Current State + Live Annotated Portal Screenshots */}
                   {st.idx === 0 && (
-                    <p
-                      className={`text-slate-700 leading-relaxed whitespace-pre-line ${
-                        presentationMode ? "text-base sm:text-lg" : "text-sm"
-                      }`}
-                    >
-                      {pickText(req.currentState, lang)}
-                    </p>
+                    <div className="space-y-4">
+                      <p
+                        className={`text-slate-700 leading-relaxed whitespace-pre-line ${
+                          presentationMode ? "text-base sm:text-lg" : "text-sm"
+                        }`}
+                      >
+                        {pickText(req.currentState, lang)}
+                      </p>
+
+                      {req.screenshots && req.screenshots.length > 0 && (
+                        <ScreenGallery
+                          screenshots={req.screenshots}
+                          lang={lang}
+                          presentationMode={presentationMode}
+                          meetingContext={{
+                            moduleId: req.moduleId || topic.moduleId,
+                            topicId: topic.topicId,
+                            requirementId: req.id,
+                            contextTrail: trailBase,
+                            contentVersion: req.version,
+                          }}
+                          noteCounts={noteCounts}
+                          highlightedElementId={highlightedElementId}
+                          onOpenNote={onOpenNote}
+                        />
+                      )}
+                    </div>
                   )}
 
                   {/* Step 1: Requested Change */}
@@ -745,6 +798,73 @@ export default function TopicWorkspace({
                             ))}
                           </ul>
                         </div>
+                      )}
+
+                      {req.validations && req.validations.length > 0 && (
+                        <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80">
+                          <div className="text-xs font-bold text-[#0A2558] flex items-center gap-1.5 mb-2">
+                            <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                            {isAr
+                              ? `قواعد التحقق (Validations · ${req.validations.length})`
+                              : `System Validations (${req.validations.length})`}
+                          </div>
+                          <ul className="space-y-1 text-xs sm:text-sm text-slate-700 list-disc ps-5">
+                            {req.validations.map((val, i) => (
+                              <li key={i}>{val}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {req.testCases && req.testCases.length > 0 && (
+                        <details className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
+                          <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+                            <span className="inline-flex items-center gap-1.5">
+                              <FlaskConical className="w-4 h-4 text-emerald-600" />
+                              {isAr
+                                ? `حالات الاختبار المرتبطة (Test Cases · ${req.testCases.length})`
+                                : `Linked Test Cases (${req.testCases.length}) — Click to expand`}
+                            </span>
+                            <ChevronDown className="w-4 h-4 text-emerald-700" />
+                          </summary>
+                          <div className="mt-3 space-y-2">
+                            {req.testCases.map((tc) => (
+                              <div
+                                key={tc.id}
+                                className="rounded-lg border border-emerald-200/70 bg-white p-2.5 text-xs space-y-1"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-700 text-white">
+                                    {tc.id}
+                                  </span>
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                    {tc.type}
+                                  </span>
+                                  <span className="font-bold text-[#0A2558]">
+                                    {tc.title}
+                                  </span>
+                                </div>
+                                {tc.precondition && (
+                                  <div className="text-[11px] text-slate-500">
+                                    <strong>{isAr ? "الشرط المسبق:" : "Precondition:"}</strong>{" "}
+                                    {tc.precondition}
+                                  </div>
+                                )}
+                                {tc.steps && (
+                                  <div className="text-[11px] text-slate-700">
+                                    <strong>{isAr ? "الخطوات:" : "Steps:"}</strong> {tc.steps}
+                                  </div>
+                                )}
+                                {tc.expected && (
+                                  <div className="text-[11px] text-emerald-800">
+                                    <strong>{isAr ? "النتيجة المتوقعة:" : "Expected:"}</strong>{" "}
+                                    {tc.expected}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </details>
                       )}
                     </div>
                   )}

@@ -899,6 +899,79 @@ export async function updateAgendaItemStatus(
   });
 }
 
+/** Update a requirement snapshot inside a specific meeting's agenda without altering Master Library or other meetings */
+export async function updateMeetingScopedRequirement(
+  meetingId: string,
+  req: MasterRequirement,
+  actor: PublicUser
+): Promise<MasterRequirement | null> {
+  const now = new Date().toISOString();
+  const saved: MasterRequirement = {
+    ...req,
+    version: (req.version || 1) + 1,
+    updatedAt: now,
+  };
+
+  if (await useMongo()) {
+    const db = await getMongoDb();
+    const docs = await db.collection(COLS.meetingAgendaItems).find({ meetingId }).toArray();
+    let updatedAny = false;
+    for (const raw of docs) {
+      const ag = stripId<MeetingAgendaItem>(raw as Record<string, unknown>);
+      const list = ag.requirementSnapshots || [];
+      const idx = list.findIndex((r) => r.id === saved.id);
+      if (idx >= 0) {
+        const nextList = [...list];
+        nextList[idx] = saved;
+        await db
+          .collection(COLS.meetingAgendaItems)
+          .updateOne({ meetingId, id: ag.id }, { $set: { requirementSnapshots: nextList, updatedAt: now } });
+        updatedAny = true;
+      }
+    }
+    if (!updatedAny) return null;
+    await db.collection(COLS.decisions).updateOne(
+      { meetingId, requirementId: saved.id },
+      { $set: { requirementCode: saved.code, requirementTitle: saved.title, updatedAt: now } }
+    );
+  } else {
+    const found = await mutateLocalStore((s) => {
+      let updatedAny = false;
+      for (const ag of s.meetingAgendaItems) {
+        if (ag.meetingId !== meetingId) continue;
+        const list = ag.requirementSnapshots || [];
+        const idx = list.findIndex((r) => r.id === saved.id);
+        if (idx >= 0) {
+          list[idx] = saved;
+          ag.updatedAt = now;
+          updatedAny = true;
+        }
+      }
+      if (!updatedAny) return false;
+      const dec = s.decisions.find((d) => d.meetingId === meetingId && d.requirementId === saved.id);
+      if (dec) {
+        dec.requirementCode = saved.code;
+        dec.requirementTitle = saved.title;
+        dec.updatedAt = now;
+      }
+      return true;
+    });
+    if (!found) return null;
+  }
+
+  await logActivity({
+    meetingId,
+    actorUserId: actor.id,
+    actorName: actor.fullName,
+    action: "meeting_requirement_updated",
+    entityType: "requirement",
+    entityId: saved.id,
+    summary: `Updated meeting-scoped requirement ${saved.code}.`,
+  });
+
+  return saved;
+}
+
 // ================================
 // Participants & Invitations (EPIC 02 TASK 02.03)
 // ================================
@@ -1541,7 +1614,7 @@ export async function resolveMeetingWorkspace(
           decidedAt: dec?.decidedAt,
           supportingNotes: dec?.supportingNotes || "",
           decisionHistory: dec?.history || [],
-          isArchivedSnapshot: !liveReq && Boolean(snapReq),
+          isArchivedSnapshot: !ag.isMeetingScoped && !liveReq && Boolean(snapReq),
         } as ResolvedRequirement;
       })
       .filter((x): x is ResolvedRequirement => Boolean(x));
