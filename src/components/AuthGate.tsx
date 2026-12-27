@@ -4,6 +4,8 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
   CalendarClock,
+  Eye,
+  EyeOff,
   Globe,
   History,
   Lock,
@@ -33,6 +35,7 @@ export default function AuthGate({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nowLabel, setNowLabel] = useState("");
@@ -277,7 +280,7 @@ export default function AuthGate({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@tatweer.com"
+                      placeholder="altarek@tatweer.com"
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
                     />
                   </div>
@@ -286,14 +289,24 @@ export default function AuthGate({
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {isAr ? "كلمة المرور" : "Password"}
                     </label>
-                    <input
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-4 pe-11 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((s) => !s)}
+                        className="absolute inset-y-0 end-2.5 flex items-center text-slate-400 hover:text-slate-700"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   {error && (

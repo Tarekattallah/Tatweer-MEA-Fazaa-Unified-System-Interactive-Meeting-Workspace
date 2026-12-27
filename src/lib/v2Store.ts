@@ -979,10 +979,25 @@ export async function recordParticipantHeartbeat(
   const now = new Date().toISOString();
   if (await useMongo()) {
     const db = await getMongoDb();
-    await db.collection(COLS.meetingParticipants).updateOne(
+    const res = await db.collection(COLS.meetingParticipants).updateOne(
       { meetingId, userId },
       { $set: { attendanceStatus: "online", lastSeenAt: now } }
     );
+    if (res.matchedCount === 0) {
+      const user = await findUserById(userId);
+      if (user && user.role === "admin") {
+        await db.collection(COLS.meetingParticipants).insertOne({
+          id: `mp-${meetingId}-${userId}`,
+          meetingId,
+          userId,
+          roleInMeeting: "host",
+          attendanceStatus: "online",
+          invitedAt: now,
+          joinedAt: now,
+          lastSeenAt: now,
+        });
+      }
+    }
     return;
   }
   await mutateLocalStore((s) => {
@@ -993,6 +1008,20 @@ export async function recordParticipantHeartbeat(
       p.attendanceStatus = "online";
       p.lastSeenAt = now;
       if (!p.joinedAt) p.joinedAt = now;
+    } else {
+      const u = s.users.find((x) => x.id === userId);
+      if (u && u.role === "admin") {
+        s.meetingParticipants.push({
+          id: `mp-${meetingId}-${userId}`,
+          meetingId,
+          userId,
+          roleInMeeting: "host",
+          attendanceStatus: "online",
+          invitedAt: now,
+          joinedAt: now,
+          lastSeenAt: now,
+        });
+      }
     }
   });
 }

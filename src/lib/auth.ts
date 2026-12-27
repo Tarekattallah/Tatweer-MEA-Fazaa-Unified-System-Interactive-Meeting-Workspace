@@ -18,10 +18,16 @@ export function getConfiguredAdminCredentials(): {
   fullName: string;
 } {
   return {
-    email: (process.env.ADMIN_EMAIL || "admin@tatweer.com").trim().toLowerCase(),
-    password: process.env.ADMIN_PASSWORD || "Tatweer@2026!",
-    fullName: (process.env.ADMIN_NAME || "Tatweer Admin").trim(),
+    email: (process.env.ADMIN_EMAIL || "altarek@tatweer.com").trim().toLowerCase(),
+    password: process.env.ADMIN_PASSWORD || "tatweer@12345",
+    fullName: (process.env.ADMIN_NAME || "Ahmed Tarek").trim(),
   };
+}
+
+function shouldUseSecureCookie(): boolean {
+  if (process.env.VERCEL === "1" || process.env.RENDER === "true") return true;
+  if (process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")) return true;
+  return false;
 }
 
 export function hashPassword(password: string): string {
@@ -132,7 +138,7 @@ export async function setSessionCookie(
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookie(),
     path: "/",
     maxAge: SESSION_MAX_AGE_SEC,
   });
@@ -143,7 +149,7 @@ export async function clearSessionCookie(): Promise<void> {
   store.set(SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookie(),
     path: "/",
     maxAge: 0,
   });

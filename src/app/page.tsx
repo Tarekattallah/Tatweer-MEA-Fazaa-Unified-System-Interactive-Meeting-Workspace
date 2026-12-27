@@ -95,6 +95,8 @@ export default function FazaaWorkspacePage() {
   // Meetings & Active Workspace
   const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
   const [activeMeetingId, setActiveMeetingId] = useState<string>("");
+  const activeMeetingIdRef = useRef<string>("");
+  const activeTopicIdRef = useRef<string>("");
   const [workspace, setWorkspace] = useState<MeetingWorkspacePayload | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [connectionOk, setConnectionOk] = useState(true);
@@ -165,6 +167,14 @@ export default function FazaaWorkspacePage() {
     };
   }, []);
 
+  useEffect(() => {
+    activeMeetingIdRef.current = activeMeetingId;
+  }, [activeMeetingId]);
+
+  useEffect(() => {
+    activeTopicIdRef.current = activeTopicId;
+  }, [activeTopicId]);
+
   // Load authorized meetings list once authenticated
   const loadMeetings = useCallback(async (preferredMeetingId?: string) => {
     const res = await fetch("/api/meetings");
@@ -177,14 +187,15 @@ export default function FazaaWorkspacePage() {
       typeof window !== "undefined"
         ? new URLSearchParams(window.location.search).get("meeting") || undefined
         : undefined;
+    const currentId = activeMeetingIdRef.current;
     const targetId =
       preferredMeetingId ||
+      (currentId && list.some((m) => m.id === currentId) ? currentId : undefined) ||
       (urlMeeting && list.some((m) => m.id === urlMeeting) ? urlMeeting : undefined) ||
-      (list.some((m) => m.id === activeMeetingId) ? activeMeetingId : undefined) ||
       list[0]?.id ||
       "";
     setActiveMeetingId(targetId);
-  }, [activeMeetingId]);
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -243,6 +254,16 @@ export default function FazaaWorkspacePage() {
           setExpandAll(Boolean(data.presentation.expandAll));
           setActiveWorkflowStep(data.presentation.activeWorkflowStep || 0);
           lastAppliedPresTimestampRef.current = data.presentation.updatedAt;
+        } else if (
+          (!activeTopicIdRef.current ||
+            !data.agenda.some((a) => a.topicId === activeTopicIdRef.current)) &&
+          initTopicId
+        ) {
+          setActiveTopicId(initTopicId);
+          setActiveReqId(initReqId);
+        }
+
+        if (!silent) {
 
           // If deep-link URL params are present, open Requirements & scroll/highlight!
           if (urlTopic || urlReq || urlEl) {
@@ -931,7 +952,19 @@ export default function FazaaWorkspacePage() {
           </label>
           <select
             value={activeMeetingId}
-            onChange={(e) => setActiveMeetingId(e.target.value)}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setActiveMeetingId(nextId);
+              if (typeof window !== "undefined") {
+                const url = new URL(window.location.href);
+                url.searchParams.set("meeting", nextId);
+                url.searchParams.delete("topic");
+                url.searchParams.delete("req");
+                url.searchParams.delete("el");
+                url.searchParams.delete("note");
+                window.history.replaceState({}, "", url.toString());
+              }
+            }}
             className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-white focus:outline-none"
           >
             {meetings.map((m) => (

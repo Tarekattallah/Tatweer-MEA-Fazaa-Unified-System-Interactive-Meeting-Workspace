@@ -250,6 +250,14 @@ export default function MeetingSummarySection({
                   <>
                     <button
                       type="button"
+                      onClick={() => onUpdateMeetingStatus("in_progress")}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {isAr ? "إعادة فتح الاجتماع" : "Reopen Meeting"}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onUpdateMeetingStatus("archived")}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 text-slate-700 text-xs font-semibold"
                     >

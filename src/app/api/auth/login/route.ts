@@ -27,8 +27,15 @@ export async function POST(request: Request) {
 
     const adminCfg = getConfiguredAdminCredentials();
 
-    // Support configured ADMIN_EMAIL + ADMIN_PASSWORD directly (always authoritative for owner/admin!)
-    if (email === adminCfg.email && password === adminCfg.password) {
+    // Authoritative configured Admin login (ADMIN_EMAIL / ADMIN_PASSWORD)
+    if (email === adminCfg.email) {
+      if (password !== adminCfg.password) {
+        return NextResponse.json(
+          { error: "Invalid email or password" },
+          { status: 401 }
+        );
+      }
+
       let adminUser = await findUserByEmail(adminCfg.email);
       const now = new Date().toISOString();
       if (!adminUser) {
@@ -44,18 +51,33 @@ export async function POST(request: Request) {
           updatedAt: now,
         };
         adminUser = await upsertUser(created);
-      } else if (adminUser.role !== "admin") {
-        adminUser = await upsertUser({ ...adminUser, role: "admin" });
+      } else {
+        adminUser = await upsertUser({
+          ...adminUser,
+          fullName: adminCfg.fullName,
+          initials: computeInitials(adminCfg.fullName),
+          role: "admin",
+          passwordHash: hashPassword(adminCfg.password),
+        });
       }
+
       await setSessionCookie(adminUser);
       return NextResponse.json({ user: toPublicUser(adminUser) });
     }
 
+    // Allow any other Admin/Presenter account explicitly created by the Admin
     const user = await findUserByEmail(email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
+      );
+    }
+
+    if (user.role === "participant") {
+      return NextResponse.json(
+        { error: "Participants should sign in using their Name on the Participant Entry tab." },
+        { status: 403 }
       );
     }
 
