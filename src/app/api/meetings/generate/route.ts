@@ -10,6 +10,7 @@ import {
   replaceMeetingAgenda,
   updatePresentationSession,
 } from "@/lib/v2Store";
+import { asTrimmedString, isValidDateString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,15 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as GenerateBody;
+    if (body.meetingDate !== undefined && !isValidDateString(body.meetingDate)) {
+      return NextResponse.json({ error: "meetingDate must use YYYY-MM-DD" }, { status: 400 });
+    }
+    if (body.titleEn !== undefined && !asTrimmedString(body.titleEn, 500)) {
+      return NextResponse.json({ error: "Invalid English title" }, { status: 400 });
+    }
+    if (body.titleAr !== undefined && !asTrimmedString(body.titleAr, 500)) {
+      return NextResponse.json({ error: "Invalid Arabic title" }, { status: 400 });
+    }
     const explicitStoryIds = new Set(body.selectedStoryIds || []);
     const personaIds = new Set(body.selectedPersonaIds || []);
     const moduleTags = new Set(body.selectedModules || []);
@@ -101,7 +111,8 @@ export async function POST(req: NextRequest) {
         description: { en: objectiveEn, ar: objectiveAr },
         overviewSummary: { en: objectiveEn, ar: objectiveAr },
         meetingDate: body.meetingDate || new Date().toISOString().slice(0, 10),
-        status: body.status || "in_progress",
+        // Generated packages are drafts until the presenter reviews and publishes them.
+        status: body.status || "draft",
         overviewKpis: [
           {
             id: "kpi-stories",

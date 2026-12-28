@@ -2,11 +2,20 @@ import fs from "fs";
 import path from "path";
 import XLSX from "xlsx";
 
-const EXCEL_PATH =
-  process.argv[2] ||
+const defaultCandidates = [
+  process.env.FAZAA_STORIES_XLSX,
+  path.resolve("Fazaa_Stories.xlsx"),
   path.resolve(
     "c:\\Users\\a.attallah\\OneDrive - Tatweer\\Desktop\\Demo-Fazaa 2411\\After Demo\\Fazaa_all_user_Stories_and_test_cases.xlsx"
+  ),
+].filter(Boolean);
+const EXCEL_PATH = process.argv[2] || defaultCandidates.find((candidate) => fs.existsSync(candidate));
+
+if (!EXCEL_PATH || !fs.existsSync(EXCEL_PATH)) {
+  throw new Error(
+    "Workbook not found. Pass its path as the first argument or set FAZAA_STORIES_XLSX."
   );
+}
 const OUT_PATH = path.resolve(
   process.cwd(),
   "src",

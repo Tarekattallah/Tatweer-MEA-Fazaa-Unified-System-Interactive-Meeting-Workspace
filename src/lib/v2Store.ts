@@ -1,9 +1,14 @@
 import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
 import { getMongoDb, getMongoDbName, isMongoConfigured } from "@/lib/mongodb";
-import { createSeedV2Store, type V2StoreData } from "@/data/seedV2";
+import { createSeedV2Store } from "@/data/seedV2";
+import { GENERIC_CONFIG_LISTS } from "@/data/seedMeeting";
 import { toPublicUser } from "@/lib/auth";
+import { migrateV1IfPresent, mutateLocalStore, readLocalStore } from "@/lib/v2Persistence";
+import {
+  isExclusiveFuAuditMode,
+  isFullFuAuditMeeting,
+  isMeetingCurrentlyVisibleToParticipants,
+} from "@/lib/meetingVisibility";
 import type {
   ActivityHistoryEntry,
   ContextualNote,
@@ -12,7 +17,6 @@ import type {
   MasterModule,
   MasterRequirement,
   MasterTopic,
-  Meeting,
   MeetingAgendaItem,
   MeetingDecision,
   MeetingParticipant,
@@ -26,10 +30,6 @@ import type {
   StorageHealth,
   User,
 } from "@/types/meeting";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const V2_LOCAL_FILE = path.join(DATA_DIR, "v2-store.local.json");
-const V1_LOCAL_FILE = path.join(DATA_DIR, "meetings.local.json");
 
 const COLS = {
   users: "users",
@@ -46,175 +46,31 @@ const COLS = {
   activityHistory: "activity_history",
 } as const;
 
-// In-process promise queue to serialize local-file mutations safely during simultaneous requests
-let localWriteQueue: Promise<void> = Promise.resolve();
-
 function stripId<T>(doc: Record<string, unknown>): T {
   const copy = { ...doc };
   delete copy._id;
   return copy as unknown as T;
 }
 
-async function migrateV1IfPresent(seed: V2StoreData): Promise<V2StoreData> {
-  try {
-    const raw = await fs.readFile(V1_LOCAL_FILE, "utf-8");
-    const v1Meetings = JSON.parse(raw) as Meeting[];
-    if (!Array.isArray(v1Meetings) || v1Meetings.length === 0) return seed;
-
-    const existingIds = new Set(seed.meetings.map((m) => m.id));
-    for (const v1 of v1Meetings) {
-      if (!v1?.id || existingIds.has(v1.id)) continue;
-      const now = v1.updatedAt || new Date().toISOString();
-      const rec: MeetingRecord = {
-        id: v1.id,
-        title: v1.title,
-        subtitle: v1.subtitle,
-        objective: v1.subtitle,
-        description: v1.overviewSummary,
-        eyebrow: v1.eyebrow,
-        clientName: v1.clientName,
-        meetingDate: v1.meetingDate,
-        facilitator: v1.facilitator,
-        status: "scheduled",
-        inviteToken: "v1-" + crypto.createHash("sha256").update(v1.id).digest("hex").slice(0, 10),
-        hostUserId: "usr-host-1",
-        overviewSummary: v1.overviewSummary,
-        overviewKpis: v1.overviewKpis || [],
-        coverageStats: v1.coverageStats || { covered: 0, partlyCovered: 0, notCovered: 0, total: 0 },
-        configLists: v1.configLists || seed.meetings[0].configLists,
-        nextMeetingRecommendations: { en: "", ar: "" },
-        createdAt: v1.createdAt || now,
-        updatedAt: now,
-      };
-      seed.meetings.push(rec);
-      seed.meetingParticipants.push({
-        id: `mp-mig-${v1.id}`,
-        meetingId: v1.id,
-        userId: "usr-host-1",
-        roleInMeeting: "host",
-        attendanceStatus: "joined",
-        invitedAt: now,
-        joinedAt: now,
-      });
-      (v1.topics || []).forEach((tp, idx) => {
-        const reqSnapshots: MasterRequirement[] = (tp.requirements || []).map((r) => ({
-          id: r.id,
-          code: r.code,
-          moduleId: "mod-m01",
-          topicId: tp.id,
-          version: 1,
-          title: r.title,
-          requestedBy: r.requestedBy || { en: "Not Specified", ar: "غير محدد" },
-          source: r.source,
-          sources: r.sources || [r.source],
-          sourceRef: r.sourceRef || "",
-          relatedUserStoryIds: r.relatedUserStoryIds || [],
-          relatedBusinessRules: r.relatedBusinessRules || [],
-          affectedModules: r.affectedModules || [],
-          requirementType: r.requirementType,
-          currentState: r.currentState,
-          requestedState: r.requestedState,
-          proposedImplementation: r.proposedImplementation,
-          impactAnalysis: r.impactAnalysis,
-          dependencies: r.dependencies || [],
-          acceptanceCriteria: r.acceptanceCriteria || [],
-          decisionQuestions: r.decisionQuestions || [],
-          showBeforeAfter: Boolean(r.showBeforeAfter),
-          beforeAfter: r.beforeAfter || [],
-          showWorkflow: Boolean(r.showWorkflow),
-          workflowTitle: r.workflowTitle,
-          workflow: r.workflow || [],
-          updatedAt: r.updatedAt || now,
-        }));
-        seed.meetingAgendaItems.push({
-          id: `ag-mig-${v1.id}-${tp.id}`,
-          meetingId: v1.id,
-          order: idx + 1,
-          itemType: "library_topic",
-          topicId: tp.id,
-          selectedRequirementIds: reqSnapshots.map((r) => r.id),
-          discussionStatus: tp.completed ? "discussed" : "not_started",
-          completed: Boolean(tp.completed),
-          topicSnapshot: {
-            id: tp.id,
-            moduleId: "mod-m01",
-            title: tp.title,
-            subtitle: tp.subtitle,
-            moduleTag: tp.moduleTag,
-            icon: tp.icon,
-            accent: tp.accent,
-            order: idx + 1,
-            version: 1,
-            updatedAt: now,
-          },
-          requirementSnapshots: reqSnapshots,
-          updatedAt: now,
-        });
-      });
-    }
-  } catch {
-    // No V1 file present — clean start
-  }
-  return seed;
-}
-
-async function readLocalStore(): Promise<V2StoreData> {
-  try {
-    const raw = await fs.readFile(V2_LOCAL_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as V2StoreData;
-    if (parsed && parsed.schemaVersion === 2 && Array.isArray(parsed.users)) {
-      return parsed;
-    }
-  } catch {
-    // will seed below
-  }
-  const seeded = await migrateV1IfPresent(createSeedV2Store());
-  await writeLocalStoreDirect(seeded);
-  return seeded;
-}
-
-async function writeLocalStoreDirect(data: V2StoreData): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const serialized = JSON.stringify(data, null, 2);
-  const tmpFile = `${V2_LOCAL_FILE}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpFile, serialized, "utf-8");
-
-  // Windows / OneDrive file watchers can briefly lock the destination file during rename
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      await fs.rename(tmpFile, V2_LOCAL_FILE);
-      return;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
-        await new Promise((r) => setTimeout(r, 40 * (attempt + 1)));
-      } else {
-        break;
-      }
-    }
-  }
-
-  // Fallback to direct in-place write & clean up temp file
-  await fs.writeFile(V2_LOCAL_FILE, serialized, "utf-8");
-  await fs.unlink(tmpFile).catch(() => {});
-}
-
-async function mutateLocalStore<T>(fn: (store: V2StoreData) => T | Promise<T>): Promise<T> {
-  let result!: T;
-  const task = localWriteQueue.then(async () => {
-    const store = await readLocalStore();
-    result = await fn(store);
-    await writeLocalStoreDirect(store);
-  });
-  localWriteQueue = task.catch(() => {});
-  await task;
-  return result;
-}
-
 let mongoSeededOnce = false;
+function allowLocalJsonFallback(): boolean {
+  return process.env.NODE_ENV !== "production" || process.env.ALLOW_LOCAL_JSON_FALLBACK === "true";
+}
+
 async function ensureMongoSeeded(): Promise<void> {
   if (mongoSeededOnce || !isMongoConfigured()) return;
   const db = await getMongoDb();
+  await Promise.all([
+    db.collection(COLS.users).createIndex({ id: 1 }, { unique: true }),
+    db.collection(COLS.users).createIndex({ email: 1 }, { unique: true }),
+    db.collection(COLS.meetings).createIndex({ id: 1 }, { unique: true }),
+    db.collection(COLS.meetings).createIndex({ inviteToken: 1 }, { unique: true }),
+    db.collection(COLS.meetingParticipants).createIndex({ meetingId: 1, userId: 1 }, { unique: true }),
+    db.collection(COLS.meetingAgendaItems).createIndex({ meetingId: 1, id: 1 }, { unique: true }),
+    db.collection(COLS.notes).createIndex({ meetingId: 1, createdAt: -1 }),
+    db.collection(COLS.decisions).createIndex({ meetingId: 1, requirementId: 1 }, { unique: true }),
+    db.collection(COLS.actionItems).createIndex({ meetingId: 1, id: 1 }, { unique: true }),
+  ]);
   const userCount = await db.collection(COLS.users).countDocuments();
   if (userCount === 0) {
     const seed = await migrateV1IfPresent(createSeedV2Store());
@@ -235,11 +91,23 @@ async function ensureMongoSeeded(): Promise<void> {
 }
 
 async function useMongo(): Promise<boolean> {
-  if (!isMongoConfigured()) return false;
+  if (!isMongoConfigured()) {
+    if (!allowLocalJsonFallback()) {
+      throw new Error("MONGODB_URI is required in production. Local JSON fallback is disabled.");
+    }
+    return false;
+  }
   try {
     await ensureMongoSeeded();
     return true;
   } catch (err) {
+    if (!allowLocalJsonFallback()) {
+      throw new Error(
+        `MongoDB is unavailable and local JSON fallback is disabled: ${
+          err instanceof Error ? err.message : "unknown error"
+        }`
+      );
+    }
     console.error("[v2Store] MongoDB unavailable, using local JSON fallback:", err);
     return false;
   }
@@ -260,6 +128,14 @@ export async function checkStorageHealth(): Promise<StorageHealth> {
         message: err instanceof Error ? err.message : "MongoDB ping failed",
       };
     }
+  }
+  if (!allowLocalJsonFallback()) {
+    return {
+      mode: "local-json",
+      connected: false,
+      dbName: "data/v2-store.local.json",
+      message: "MONGODB_URI is required in production and local JSON fallback is disabled.",
+    };
   }
   return { mode: "local-json", connected: true, dbName: "data/v2-store.local.json" };
 }
@@ -338,11 +214,15 @@ export async function listActiveMeetingsForGuestJoin(): Promise<MeetingRecord[]>
       b.updatedAt.localeCompare(a.updatedAt)
     );
   }
-  const active = all.filter((m) => m.status === "in_progress");
-  const scheduled = all.filter((m) => m.status === "scheduled");
-  // Name-only entry is for the current workspace, never a bulk grant across
-  // every scheduled meeting. Invitation links remain the scoped join path.
-  return active[0] ? [active[0]] : scheduled[0] ? [scheduled[0]] : [];
+  const visible = all
+    .filter((meeting) => isMeetingCurrentlyVisibleToParticipants(meeting))
+    .sort((a, b) => {
+      const aStart = Date.parse(a.scheduledStartAt || a.updatedAt);
+      const bStart = Date.parse(b.scheduledStartAt || b.updatedAt);
+      return bStart - aStart;
+    })
+    .filter((meeting) => !isExclusiveFuAuditMode() || isFullFuAuditMeeting(meeting));
+  return visible.slice(0, 1);
 }
 
 export async function upsertUser(user: User): Promise<User> {
@@ -494,7 +374,17 @@ export async function listAuthorizedMeetings(user: PublicUser): Promise<MeetingR
 
   if (user.role === "admin") return allMeetings;
   const allowedIds = new Set(parts.map((p) => p.meetingId));
-  return allMeetings.filter((m) => m.hostUserId === user.id || allowedIds.has(m.id));
+  if (user.role !== "participant") {
+    return allMeetings.filter((m) => m.hostUserId === user.id || allowedIds.has(m.id));
+  }
+  const visibleMeetings = allMeetings.filter(
+    (m) =>
+      (m.hostUserId === user.id || allowedIds.has(m.id)) &&
+      isMeetingCurrentlyVisibleToParticipants(m)
+  );
+  return visibleMeetings.filter(
+    (m) => !isExclusiveFuAuditMode() || isFullFuAuditMeeting(m)
+  );
 }
 
 export async function getMeetingRecord(meetingId: string): Promise<MeetingRecord | null> {
@@ -523,6 +413,12 @@ export async function isUserAuthorizedForMeeting(
   if (!meeting) return { authorized: false, isHost: false };
   if (user.role === "admin") return { authorized: true, isHost: true };
   if (meeting.hostUserId === user.id) return { authorized: true, isHost: true };
+  if (user.role === "participant" && !isMeetingCurrentlyVisibleToParticipants(meeting)) {
+    return { authorized: false, isHost: false };
+  }
+  if (user.role === "participant" && isExclusiveFuAuditMode() && !isFullFuAuditMeeting(meeting)) {
+    return { authorized: false, isHost: false };
+  }
 
   let part: MeetingParticipant | undefined;
   if (await useMongo()) {
@@ -552,26 +448,32 @@ export async function createMeetingRecord(
   // IDs and invite tokens are server-owned. Never allow a client payload to
   // overwrite another meeting or choose a predictable invitation URL.
   const id = `meeting-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-  const seedLists = createSeedV2Store().meetings[0].configLists;
+  const seedLists = GENERIC_CONFIG_LISTS;
   const record: MeetingRecord = {
     id,
-    title: input.title || { en: "New Fazaa Review Meeting", ar: "اجتماع مراجعة فزعة جديد" },
+    title: input.title || { en: "New Presentation", ar: "عرض تقديمي جديد" },
     subtitle: input.subtitle || {
-      en: "Interactive Meeting Agenda & Decisions",
-      ar: "أجندة اجتماع تفاعلية وقرارات",
+      en: "Interactive Presentation Workspace",
+      ar: "مساحة عمل عرض تقديمي تفاعلية",
     },
     objective: input.objective || { en: "", ar: "" },
     description: input.description || { en: "", ar: "" },
-    eyebrow: input.eyebrow || { en: "MEETING WORKSPACE · TATWEER MEA", ar: "مساحة عمل الاجتماع · تطوير" },
-    clientName: input.clientName || { en: "Fazaa Unified System", ar: "نظام فزعة الموحّد" },
+    eyebrow: input.eyebrow || { en: "PRESENTATION WORKSPACE", ar: "مساحة عمل العرض التقديمي" },
+    clientName: input.clientName || { en: "Client / Team", ar: "العميل / الفريق" },
     meetingDate: input.meetingDate || now.slice(0, 10),
     facilitator: input.facilitator || hostUser.fullName,
     status: input.status || "draft",
+    // Only an explicitly live/generated meeting starts published. Draft and
+    // scheduled meetings must go through the publish endpoint after snapshots exist.
+    isPublished: input.status === "in_progress",
+    scheduledStartAt: input.scheduledStartAt,
+    scheduledEndAt: input.scheduledEndAt,
+    publishedAt: input.status === "in_progress" ? now : undefined,
     inviteToken: `fazaa-${crypto.randomBytes(16).toString("hex")}`,
     hostUserId: hostUser.id,
     overviewSummary: input.overviewSummary || input.description || { en: "", ar: "" },
     overviewKpis: input.overviewKpis || [],
-    coverageStats: input.coverageStats || { covered: 80, partlyCovered: 49, notCovered: 45, total: 174 },
+    coverageStats: input.coverageStats || { covered: 0, partlyCovered: 0, notCovered: 0, total: 0 },
     configLists: input.configLists || seedLists,
     nextMeetingRecommendations: input.nextMeetingRecommendations || { en: "", ar: "" },
     createdAt: now,
@@ -625,6 +527,50 @@ export async function createMeetingRecord(
   });
 
   return record;
+}
+
+export async function publishMeetingRecord(
+  meetingId: string,
+  actor: PublicUser,
+  schedule?: { startAt?: string; endAt?: string }
+): Promise<{ meeting: MeetingRecord; agenda: MeetingAgendaItem[] } | null> {
+  const meeting = await getMeetingRecord(meetingId);
+  if (!meeting) return null;
+
+  let agenda: MeetingAgendaItem[];
+  if (await useMongo()) {
+    const db = await getMongoDb();
+    const docs = await db
+      .collection(COLS.meetingAgendaItems)
+      .find({ meetingId })
+      .sort({ order: 1 })
+      .toArray();
+    agenda = docs.map((doc) => stripId<MeetingAgendaItem>(doc as Record<string, unknown>));
+  } else {
+    agenda = (await readLocalStore()).meetingAgendaItems
+      .filter((item) => item.meetingId === meetingId)
+      .sort((a, b) => a.order - b.order);
+  }
+  if (agenda.length === 0) return null;
+
+  const startAt = schedule?.startAt || meeting.scheduledStartAt || new Date().toISOString();
+  const endAt = schedule?.endAt || meeting.scheduledEndAt;
+  // Re-saving the agenda refreshes and freezes the complete topic/requirement
+  // snapshots, including workflows, story metadata, personas, screenshots, and rules.
+  const frozenAgenda = await replaceMeetingAgenda(meetingId, agenda, actor);
+  const updated = await updateMeetingRecord(
+    meetingId,
+    {
+      isPublished: true,
+      status: meeting.status === "draft" ? "scheduled" : meeting.status,
+      publishedAt: new Date().toISOString(),
+      scheduledStartAt: startAt,
+      ...(endAt ? { scheduledEndAt: endAt } : {}),
+    },
+    actor
+  );
+  if (!updated) return null;
+  return { meeting: updated, agenda: frozenAgenda };
 }
 
 export async function updateMeetingRecord(
@@ -690,6 +636,9 @@ export async function duplicateMeetingRecord(
         ar: `${src.title.ar} (نسخة)`,
       },
       status: "draft",
+      scheduledStartAt: undefined,
+      scheduledEndAt: undefined,
+      publishedAt: undefined,
       inviteToken: `fazaa-${crypto.randomBytes(6).toString("hex")}`,
       meetingDate: new Date().toISOString().slice(0, 10),
     },
@@ -1387,23 +1336,36 @@ export async function updateMeetingDecision(
 // ================================
 export async function upsertActionItem(action: NextAction): Promise<NextAction> {
   const now = new Date().toISOString();
-  const saved: NextAction = {
-    ...action,
-    id: action.id || `act-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-    createdAt: action.createdAt || now,
-    updatedAt: now,
-  };
   if (await useMongo()) {
     const db = await getMongoDb();
+    const id = action.id || `act-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const existingDoc = await db.collection(COLS.actionItems).findOne({ id, meetingId: action.meetingId });
+    const existing = existingDoc ? stripId<NextAction>(existingDoc as Record<string, unknown>) : undefined;
+    const saved: NextAction = {
+      ...action,
+      id,
+      createdAt: existing?.createdAt || action.createdAt || now,
+      createdByUserId: existing?.createdByUserId || action.createdByUserId,
+      updatedAt: now,
+    };
     await db
       .collection(COLS.actionItems)
       .updateOne({ id: saved.id, meetingId: saved.meetingId }, { $set: saved }, { upsert: true });
     return saved;
   }
   return mutateLocalStore((s) => {
+    const id = action.id || `act-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const idx = s.actionItems.findIndex(
-      (a) => a.id === saved.id && a.meetingId === saved.meetingId
+      (a) => a.id === id && a.meetingId === action.meetingId
     );
+    const existing = idx >= 0 ? s.actionItems[idx] : undefined;
+    const saved: NextAction = {
+      ...action,
+      id,
+      createdAt: existing?.createdAt || action.createdAt || now,
+      createdByUserId: existing?.createdByUserId || action.createdByUserId,
+      updatedAt: now,
+    };
     if (idx >= 0) s.actionItems[idx] = saved;
     else s.actionItems.push(saved);
     return saved;
@@ -1501,6 +1463,7 @@ export async function resolveMeetingWorkspace(
 
   const isHistoricalReadOnly =
     meeting.status === "completed" || meeting.status === "archived";
+  const usePublishedSnapshots = isHistoricalReadOnly || meeting.isPublished === true;
 
   let agendaItems: MeetingAgendaItem[] = [];
   let participants: MeetingParticipant[] = [];
@@ -1556,6 +1519,25 @@ export async function resolveMeetingWorkspace(
   const reqMap = new Map(masterReqs.map((r) => [r.id, r]));
   const decMap = new Map(decisions.map((d) => [d.requirementId, d]));
 
+  const enrichRequirement = (
+    base: MasterRequirement,
+    archived = false
+  ): ResolvedRequirement => {
+    const dec = decMap.get(base.id);
+    return {
+      ...base,
+      discussionStatus: dec?.discussionStatus || "not_started",
+      decision: dec?.decision || "pending",
+      targetPhase: dec?.targetPhase || "",
+      decisionOwner: dec?.decisionOwner || "Joint",
+      decidedByName: dec?.decidedByName,
+      decidedAt: dec?.decidedAt,
+      supportingNotes: dec?.supportingNotes || "",
+      decisionHistory: dec?.history || [],
+      isArchivedSnapshot: archived,
+    };
+  };
+
   // Mark online status accurately (active within last 25 seconds)
   const nowMs = Date.now();
   const populatedParticipants: MeetingParticipant[] = participants.map((p) => {
@@ -1574,6 +1556,9 @@ export async function resolveMeetingWorkspace(
   // Resolve ONLY meeting-scoped agenda items (use snapshots for completed/archived historical fidelity!)
   const resolvedAgenda: ResolvedAgendaTopic[] = agendaItems.map((ag) => {
     if (ag.itemType === "custom") {
+      const customRequirements = (ag.requirementSnapshots || []).map((req) =>
+        enrichRequirement(req)
+      );
       return {
         agendaItemId: ag.id,
         itemType: "custom",
@@ -1587,12 +1572,12 @@ export async function resolveMeetingWorkspace(
         moduleTag: "Custom",
         icon: "Sparkles",
         accent: "cyan",
-        requirements: [],
+        requirements: customRequirements,
       };
     }
 
     const liveTopic = ag.topicId ? topicMap.get(ag.topicId) : undefined;
-    const topicSource = isHistoricalReadOnly
+    const topicSource = usePublishedSnapshots
       ? ag.topicSnapshot || liveTopic
       : liveTopic || ag.topicSnapshot;
     const mod = topicSource?.moduleId ? modMap.get(topicSource.moduleId) : undefined;
@@ -1601,21 +1586,9 @@ export async function resolveMeetingWorkspace(
       .map((rid) => {
         const liveReq = reqMap.get(rid);
         const snapReq = ag.requirementSnapshots?.find((rs) => rs.id === rid);
-        const base = isHistoricalReadOnly ? snapReq || liveReq : liveReq || snapReq;
+        const base = usePublishedSnapshots ? snapReq || liveReq : liveReq || snapReq;
         if (!base) return null;
-        const dec = decMap.get(rid);
-        return {
-          ...base,
-          discussionStatus: dec?.discussionStatus || "not_started",
-          decision: dec?.decision || "pending",
-          targetPhase: dec?.targetPhase || "",
-          decisionOwner: dec?.decisionOwner || "Joint",
-          decidedByName: dec?.decidedByName,
-          decidedAt: dec?.decidedAt,
-          supportingNotes: dec?.supportingNotes || "",
-          decisionHistory: dec?.history || [],
-          isArchivedSnapshot: !ag.isMeetingScoped && !liveReq && Boolean(snapReq),
-        } as ResolvedRequirement;
+        return enrichRequirement(base, !ag.isMeetingScoped && !liveReq && Boolean(snapReq));
       })
       .filter((x): x is ResolvedRequirement => Boolean(x));
 

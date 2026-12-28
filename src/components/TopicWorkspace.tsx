@@ -38,9 +38,10 @@ import {
   pickText,
   UI_TEXT,
 } from "@/lib/i18n";
-import AnimatedWorkflow from "@/components/AnimatedWorkflow";
 import BeforeAfterPanel from "@/components/BeforeAfterPanel";
 import ScreenGallery from "@/components/ScreenGallery";
+import { safePortalUrl } from "@/lib/portalLinks";
+import SyncedFlowScreenView from "@/components/SyncedFlowScreenView";
 import NoteTrigger, { type NoteTargetContext } from "@/components/NoteTrigger";
 
 interface TopicWorkspaceProps {
@@ -128,6 +129,7 @@ export default function TopicWorkspace({
   const req: ResolvedRequirement | undefined =
     topic.requirements.find((r) => r.id === selectedReqId) || topic.requirements[0];
   const reqIdx = req ? topic.requirements.findIndex((r) => r.id === req.id) : -1;
+  const reqLiveUrl = safePortalUrl(req?.liveUrl);
 
   // Track which steps (0..4) have been completed/collapsed per requirement
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
@@ -149,8 +151,8 @@ export default function TopicWorkspace({
     }
   };
 
-  // Custom agenda item (no Master Requirements attached)
-  if (topic.itemType === "custom" || !req) {
+  // Custom agenda item without a detailed content record
+  if (!req) {
     const topicElId = `topic-${topic.topicId}`;
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -407,9 +409,9 @@ export default function TopicWorkspace({
                   {isAr ? "اكتشاف حي بالموقع" : "Live Portal Discovery"}
                 </span>
               )}
-              {req.liveUrl && (
+              {reqLiveUrl && (
                 <a
-                  href={req.liveUrl}
+                  href={reqLiveUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="no-print inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100"
@@ -751,27 +753,27 @@ export default function TopicWorkspace({
                         />
                       )}
 
-                      {req.showWorkflow && req.workflow.length > 0 && (
-                        <AnimatedWorkflow
-                          title={req.workflowTitle}
+                      {req.showWorkflow && req.workflow.length > 0 ? (
+                        <SyncedFlowScreenView
+                          workflowTitle={req.workflowTitle}
                           steps={req.workflow}
+                          screenshots={req.screenshots || []}
                           lang={lang}
                           presentationMode={presentationMode}
-                          externalStep={activeWorkflowStep}
-                          onStepChange={onWorkflowStepChange}
+                          activeWorkflowStep={activeWorkflowStep}
+                          onWorkflowStepChange={onWorkflowStepChange}
                           highlightedElementId={highlightedElementId}
                           noteCounts={noteCounts}
                           onOpenNote={onOpenNote}
-                          contextMeta={{
+                          meetingContext={{
                             moduleId: req.moduleId || topic.moduleId,
                             topicId: topic.topicId,
                             requirementId: req.id,
-                            trailPrefix: trailBase,
-                            diagramId: `${req.id}-diagram`,
+                            contextTrail: trailBase,
                             contentVersion: req.version,
                           }}
                         />
-                      )}
+                      ) : null}
                     </div>
                   )}
 

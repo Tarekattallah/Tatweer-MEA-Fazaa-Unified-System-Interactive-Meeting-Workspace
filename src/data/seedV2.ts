@@ -2,6 +2,8 @@ import crypto from "crypto";
 import { computeInitials, getConfiguredAdminCredentials, hashPassword } from "@/lib/auth";
 import { DEFAULT_CONFIG_LISTS } from "@/data/seedMeeting";
 import { LIVE_SCREENSHOTS } from "@/data/liveScreenshots";
+import { FAZAA_STORIES_CATALOG } from "@/lib/storyCatalog";
+import { matchScreenshotsForStory } from "@/data/liveScreenshots";
 import type {
   ActivityHistoryEntry,
   ContextualNote,
@@ -1606,7 +1608,34 @@ export function createSeedMasterLibrary(): {
     },
   ];
 
-  return { masterModules, masterTopics, masterRequirements };
+  const hydratedRequirements = masterRequirements.map((requirement) => {
+    const storyScreens = FAZAA_STORIES_CATALOG.stories
+      .filter((story) => requirement.relatedUserStoryIds.includes(story.storyId))
+      .flatMap((story) => matchScreenshotsForStory(story));
+    const screenshots = Array.from(
+      new Map(
+        [...(requirement.screenshots || []), ...storyScreens].map((screen) => [screen.imageUrl, screen])
+      ).values()
+    ).slice(0, 4);
+    if (!screenshots.length || !requirement.workflow.length) {
+      return { ...requirement, screenshots };
+    }
+    const workflow = requirement.workflow.map((step, index) => {
+      const screen = screenshots[index % screenshots.length];
+      const callout = (screen.callouts || [])[index % (screen.callouts?.length || 1)];
+      return {
+        ...step,
+        linkedScreenId: screen.id,
+        linkedCalloutId: callout?.id,
+        screenNote: callout
+          ? { en: `Spotlight: ${callout.title.en}`, ar: `التركيز: ${callout.title.ar}` }
+          : undefined,
+      };
+    });
+    return { ...requirement, screenshots, workflow };
+  });
+
+  return { masterModules, masterTopics, masterRequirements: hydratedRequirements };
 }
 
 export function createSeedV2Store(): V2StoreData {
@@ -1635,6 +1664,8 @@ export function createSeedV2Store(): V2StoreData {
     meetingDate: "2026-12-26",
     facilitator: `${getConfiguredAdminCredentials().fullName} · Tatweer MEA`,
     status: "in_progress",
+    isPublished: true,
+    publishedAt: now,
     inviteToken: "fazaa-postdemo-" + crypto.createHash("sha256").update(meetingId).digest("hex").slice(0, 10),
     hostUserId: "usr-admin-owner",
     overviewSummary: {

@@ -381,7 +381,7 @@ export default function NotesDrawer({
                         onChange={(e) => setEditContent(e.target.value)}
                         className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-xs"
                       />
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <select
                           value={editCategory}
                           onChange={(e) => setEditCategory(e.target.value as NoteCategory)}
@@ -497,7 +497,7 @@ export default function NotesDrawer({
                               setEditVisibility(note.visibility);
                             }}
                             className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900"
-                            title="Edit"
+                            title={isAr ? "تعديل" : "Edit"}
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -526,7 +526,7 @@ export default function NotesDrawer({
                               type="button"
                               onClick={() => setConfirmDeleteId(note.id)}
                               className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600"
-                              title="Delete"
+                              title={isAr ? "حذف" : "Delete"}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

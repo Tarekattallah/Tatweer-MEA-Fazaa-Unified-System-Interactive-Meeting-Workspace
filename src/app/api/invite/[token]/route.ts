@@ -15,6 +15,9 @@ interface RouteContext {
 // Public preview of ONLY the invited meeting (never exposes other meetings or requirements!)
 export async function GET(_request: Request, context: RouteContext) {
   const { token } = await context.params;
+  if (!token || token.length > 200) {
+    return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
+  }
   const meeting = await getMeetingByInviteToken(token);
   if (!meeting) {
     return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
@@ -39,6 +42,9 @@ export async function POST(_request: Request, context: RouteContext) {
   if (guard.error) return guard.error;
 
   const { token } = await context.params;
+  if (!token || token.length > 200) {
+    return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
+  }
   const meeting = await getMeetingByInviteToken(token);
   if (!meeting) {
     return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });

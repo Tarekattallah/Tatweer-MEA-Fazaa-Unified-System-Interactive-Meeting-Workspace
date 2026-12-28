@@ -28,6 +28,7 @@ import {
   Wand2,
   Wifi,
   WifiOff,
+  Workflow,
   X,
 } from "lucide-react";
 import type {
@@ -62,6 +63,7 @@ import OverviewSection from "@/components/OverviewSection";
 import AgendaSection from "@/components/AgendaSection";
 import TopicWorkspace from "@/components/TopicWorkspace";
 import ProcessLabSection from "@/components/ProcessLabSection";
+import PortalFlowsSection from "@/components/PortalFlowsSection";
 import NotesHubSection from "@/components/NotesHubSection";
 import DecisionsBoard from "@/components/DecisionsBoard";
 import MeetingSummarySection from "@/components/MeetingSummarySection";
@@ -148,6 +150,7 @@ export default function FazaaWorkspacePage() {
   const [editingLiveReq, setEditingLiveReq] = useState<MasterRequirement | null>(null);
   const [masterTopicsCache, setMasterTopicsCache] = useState<MasterTopic[]>([]);
   const [showSmartGenerator, setShowSmartGenerator] = useState(false);
+  const [generatingFuAudit, setGeneratingFuAudit] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const t = UI_TEXT[lang];
@@ -208,27 +211,48 @@ export default function FazaaWorkspacePage() {
 
   // Load authorized meetings list once authenticated
   const loadMeetings = useCallback(async (preferredMeetingId?: string) => {
-    const res = await fetch("/api/meetings");
-    if (!res.ok) return;
-    const data = await res.json();
-    const list: MeetingRecord[] = data.meetings || [];
-    setMeetings(list);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch("/api/meetings", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        setConnectionOk(false);
+        return;
+      }
+      const data = await res.json();
+      const list: MeetingRecord[] = Array.isArray(data.meetings) ? data.meetings : [];
+      setMeetings(list);
+      setConnectionOk(true);
 
-    const urlMeeting =
-      typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("meeting") || undefined
-        : undefined;
-    const currentId = activeMeetingIdRef.current;
-    const targetId =
-      preferredMeetingId ||
-      (currentId && list.some((m) => m.id === currentId) ? currentId : undefined) ||
-      (urlMeeting && list.some((m) => m.id === urlMeeting) ? urlMeeting : undefined) ||
-      list[0]?.id ||
-      "";
-    setActiveMeetingId(targetId);
-    if (!targetId) {
-      setWorkspace(null);
-      setSection("overview");
+      const urlMeeting =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("meeting") || undefined
+          : undefined;
+      const currentId = activeMeetingIdRef.current;
+      const targetId =
+        preferredMeetingId ||
+        (currentId && list.some((m) => m.id === currentId) ? currentId : undefined) ||
+        (urlMeeting && list.some((m) => m.id === urlMeeting) ? urlMeeting : undefined) ||
+        list[0]?.id ||
+        "";
+      setActiveMeetingId(targetId);
+      if (!targetId) {
+        setWorkspace(null);
+        setSection("overview");
+      }
+    } catch (error) {
+      // Network failures are expected when the local Next.js process is
+      // stopped/restarted. Keep the last workspace visible and avoid an
+      // unhandled browser TypeError from the polling loop.
+      if ((error as { name?: string })?.name !== "AbortError") {
+        console.warn("Unable to load authorized meetings", error);
+      }
+      setConnectionOk(false);
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }, []);
 
@@ -236,6 +260,16 @@ export default function FazaaWorkspacePage() {
     if (user) {
       loadMeetings();
     }
+  }, [user, loadMeetings]);
+
+  // Participants stay on an empty lobby until the admin opens the exclusive audit room,
+  // then automatically leave it when the admin ends the meeting.
+  useEffect(() => {
+    if (!user || user.role !== "participant") return;
+    const timer = setInterval(() => {
+      void loadMeetings();
+    }, 2500);
+    return () => clearInterval(timer);
   }, [user, loadMeetings]);
 
   // Load full scoped workspace for activeMeetingId
@@ -937,6 +971,34 @@ export default function FazaaWorkspacePage() {
     }
   };
 
+  const handleGenerateFuAudit = async () => {
+    if (generatingFuAudit) return;
+    setGeneratingFuAudit(true);
+    try {
+      const res = await fetch("/api/meetings/generate-fu-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publishToday: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || (isAr ? "تعذر تجهيز عرض التدقيق" : "Failed to prepare the audit presentation"));
+        return;
+      }
+      await loadMeetings(data.meeting.id);
+      setSection("agenda");
+      showToast(
+        isAr
+          ? `تم تجهيز ونشر عرض التدقيق اليومي: ${data.summary.requirementsCount} خطوة`
+          : `Today's audit presentation is ready: ${data.summary.requirementsCount} steps`
+      );
+    } catch {
+      showToast(isAr ? "تعذر الاتصال بالخادم" : "Unable to reach the server");
+    } finally {
+      setGeneratingFuAudit(false);
+    }
+  };
+
   const handleUpdateMeetingStatus = async (status: MeetingStatus) => {
     if (!activeMeetingId) return;
     const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}`, {
@@ -1078,6 +1140,12 @@ export default function FazaaWorkspacePage() {
     { id: "requirements", label: t.nav.requirements, icon: <BookOpen className="w-4 h-4" /> },
     { id: "workflows", label: t.nav.workflows, icon: <GitBranch className="w-4 h-4" /> },
     {
+      id: "flows",
+      label: t.nav.flows,
+      icon: <Workflow className="w-4 h-4" />,
+      hostOnly: true,
+    },
+    {
       id: "notes",
       label: t.nav.notes,
       icon: <MessageSquareText className="w-4 h-4" />,
@@ -1115,7 +1183,7 @@ export default function FazaaWorkspacePage() {
           type="button"
           onClick={() => setMobileMenuOpen(false)}
           className="lg:hidden p-1.5 rounded-lg bg-white/10 hover:bg-white/20"
-          aria-label="Close navigation"
+          aria-label={t.closeNavigation}
         >
           <X className="w-4 h-4" />
         </button>
@@ -1164,10 +1232,44 @@ export default function FazaaWorkspacePage() {
               <span>
                 {isAr
                   ? "توليد اجتماع ذكي (Personas)"
-                  : "Smart Story Meeting Generator"}
+                  : t.smartGenerator}
               </span>
             </button>
           )}
+
+          {isHostOrAdmin && (
+            <button
+              type="button"
+              disabled={generatingFuAudit}
+              onClick={handleGenerateFuAudit}
+              className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-amber-300/40 bg-white/10 hover:bg-white/15 disabled:opacity-60 text-amber-100 text-[11px] font-bold transition"
+            >
+              <Workflow className="w-3.5 h-3.5" />
+              <span>
+                {generatingFuAudit
+                  ? isAr
+                    ? "جاري تجهيز التدقيق..."
+                    : t.preparingAudit
+                  : isAr
+                  ? "تجهيز Full FU Audit اليوم"
+                  : t.prepareAudit}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {meetings.length === 0 && isHostOrAdmin && !presentationMode && (
+        <div className="px-4 py-3 border-b border-white/10">
+          <button
+            type="button"
+            disabled={generatingFuAudit}
+            onClick={handleGenerateFuAudit}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-[#E5B94B] to-amber-400 hover:brightness-105 disabled:opacity-60 text-[#061838] text-[11px] font-extrabold shadow-sm transition"
+          >
+            <Workflow className="w-3.5 h-3.5" />
+            <span>{generatingFuAudit ? (isAr ? "جاري التجهيز..." : t.preparingAudit) : (isAr ? "فتح تدقيق FU الكامل اليوم" : t.prepareAudit)}</span>
+          </button>
         </div>
       )}
 
@@ -1323,7 +1425,7 @@ export default function FazaaWorkspacePage() {
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
                   className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
-                  aria-label="Open menu"
+                  aria-label={t.openMenu}
                 >
                   <Menu className="w-4 h-4" />
                 </button>
@@ -1335,12 +1437,12 @@ export default function FazaaWorkspacePage() {
                     sidebarCollapsed
                       ? isAr
                         ? "إظهار القائمة الجانبية"
-                        : "Show sidebar"
+                        : t.showSidebar
                       : isAr
                       ? "إخفاء القائمة الجانبية لتوسيع العرض"
-                      : "Collapse sidebar for full-width view"
+                      : t.collapseSidebar
                   }
-                  aria-label="Toggle sidebar"
+                  aria-label={t.toggleSidebar}
                 >
                   {sidebarCollapsed ? (
                     <PanelLeftOpen className="w-4 h-4" />
@@ -1352,7 +1454,7 @@ export default function FazaaWorkspacePage() {
             )}
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-extrabold text-[#0A2558] truncate">
-                {workspace ? pickText(workspace.meeting.title, lang) : "Fazaa Meeting Workspace"}
+                {workspace ? pickText(workspace.meeting.title, lang) : t.workspaceName}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                 <span
@@ -1365,7 +1467,7 @@ export default function FazaaWorkspacePage() {
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Users className="w-3 h-3 text-[#1B6CD6]" />
-                  {onlineCount} {isAr ? "متصل" : "online"}
+                  {onlineCount} {isAr ? "متصل" : t.onlineUsers}
                 </span>
                 {saveState === "saving" && (
                   <span className="text-blue-600 font-semibold">{t.saving}</span>
@@ -1471,7 +1573,7 @@ export default function FazaaWorkspacePage() {
                   }
                 }}
                 className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                title="Toggle Fullscreen"
+                title={t.fullscreen}
               >
                 {typeof document !== "undefined" && document.fullscreenElement ? (
                   <Minimize2 className="w-4 h-4" />
@@ -1531,7 +1633,7 @@ export default function FazaaWorkspacePage() {
                 onClick={handleDuplicateMeeting}
                 className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold"
               >
-                {isAr ? "نسخ كاجتماع جديد" : "Duplicate Meeting"}
+                {isAr ? "نسخ كاجتماع جديد" : t.duplicateMeeting}
               </button>
             )}
           </div>
@@ -1579,18 +1681,20 @@ export default function FazaaWorkspacePage() {
               {loadingWorkspace ? (
                 <div className="inline-flex items-center gap-2 text-sm text-slate-600">
                   <Loader2 className="w-5 h-5 animate-spin text-[#1B6CD6]" />
-                  <span>{isAr ? "جاري تحميل الاجتماع..." : "Loading meeting workspace..."}</span>
+                  <span>{t.loadingWorkspace}</span>
                 </div>
               ) : (
                 <div className="space-y-2">
                   <p className="text-sm font-semibold text-slate-700">
-                    {user.role === "participant"
+                    {!connectionOk
+                      ? t.serverUnavailable
+                      : user.role === "participant"
                       ? isAr
                         ? "لا يوجد اجتماع منشور ومفتوح الآن. ستظهر الأجندة تلقائياً عند بدء موعد الاجتماع."
-                        : "There is no published meeting live right now. The agenda will appear automatically when its scheduled time starts."
+                        : t.noLiveMeeting
                       : isAr
                         ? "لا توجد اجتماعات متاحة لهذا الحساب حالياً."
-                        : "No meetings are available for this account yet."}
+                        : t.noMeetings}
                   </p>
                 </div>
               )}
@@ -1698,6 +1802,8 @@ export default function FazaaWorkspacePage() {
                   onJumpToRequirement={(tid, rid) => navigateToTopic(tid, rid, 2)}
                 />
               )}
+
+              {section === "flows" && isHostOrAdmin && <PortalFlowsSection lang={lang} />}
 
               {section === "notes" && (
                 <NotesHubSection

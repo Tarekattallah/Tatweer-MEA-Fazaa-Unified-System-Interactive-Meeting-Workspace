@@ -408,7 +408,7 @@ export default function MasterLibrarySection({
                 </select>
                 <input
                   required
-                  placeholder="Topic Title (EN)"
+                  placeholder={isAr ? "عنوان المحور (EN)" : "Topic Title (EN)"}
                   value={tpTitleEn}
                   onChange={(e) => setTpTitleEn(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -421,7 +421,7 @@ export default function MasterLibrarySection({
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
                 />
                 <input
-                  placeholder="Subtitle (EN)"
+                  placeholder={isAr ? "العنوان الفرعي (EN)" : "Subtitle (EN)"}
                   value={tpSubEn}
                   onChange={(e) => setTpSubEn(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -536,14 +536,14 @@ export default function MasterLibrarySection({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <input
                   required
-                  placeholder="Code (e.g. M07)"
+                  placeholder={isAr ? "الكود (مثال: M07)" : "Code (e.g. M07)"}
                   value={modCode}
                   onChange={(e) => setModCode(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
                 />
                 <input
                   required
-                  placeholder="Module Name (EN)"
+                  placeholder={isAr ? "اسم الوحدة (EN)" : "Module Name (EN)"}
                   value={modTitleEn}
                   onChange={(e) => setModTitleEn(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -556,7 +556,7 @@ export default function MasterLibrarySection({
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
                 />
                 <input
-                  placeholder="Description (EN)"
+                  placeholder={isAr ? "الوصف (EN)" : "Description (EN)"}
                   value={modDescEn}
                   onChange={(e) => setModDescEn(e.target.value)}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -639,7 +639,7 @@ export default function MasterLibrarySection({
           >
             <input
               required
-              placeholder="Full Name"
+              placeholder={isAr ? "الاسم الكامل" : "Full Name"}
               value={usrName}
               onChange={(e) => setUsrName(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -647,7 +647,7 @@ export default function MasterLibrarySection({
             <input
               required
               type="email"
-              placeholder="Email Address"
+              placeholder={isAr ? "البريد الإلكتروني" : "Email Address"}
               value={usrEmail}
               onChange={(e) => setUsrEmail(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
@@ -673,9 +673,9 @@ export default function MasterLibrarySection({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 text-start">User</th>
-                  <th className="py-2 text-start">Email</th>
-                  <th className="py-2 text-start">Role</th>
+                  <th className="py-2 text-start">{isAr ? "المستخدم" : "User"}</th>
+                  <th className="py-2 text-start">{isAr ? "البريد الإلكتروني" : "Email"}</th>
+                  <th className="py-2 text-start">{isAr ? "الدور" : "Role"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

@@ -12,6 +12,8 @@ import {
   upsertUser,
 } from "@/lib/v2Store";
 import type { User } from "@/types/meeting";
+import { checkRateLimit, getRequestIp } from "@/lib/rateLimit";
+import { isValidEmail } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +31,27 @@ export async function POST(request: Request) {
     const email = (body.email || "").trim().toLowerCase();
     const password = body.password || "";
 
-    if (fullName.length < 2) {
+    const limit = await checkRateLimit(`register:${getRequestIp(request)}:${email}`, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many registration attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
+
+    if (fullName.length < 2 || fullName.length > 120) {
       return NextResponse.json(
         { error: "Full name must be at least 2 characters" },
         { status: 400 }
       );
     }
-    if (!email || !email.includes("@")) {
+    if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
     }
-    if (password.length < 8) {
+    if (password.length < 8 || password.length > 200) {
       return NextResponse.json(
         { error: "Password must be at least 8 characters" },
         { status: 400 }

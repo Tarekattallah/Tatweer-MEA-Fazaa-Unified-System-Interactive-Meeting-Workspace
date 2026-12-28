@@ -8,13 +8,14 @@ import type {
   NoteVisibility,
   UserRole,
 } from "@/types/meeting";
+import { sanitizePortalText } from "@/lib/portalLinks";
 
 export function pickText(text: LocalizedText | undefined, lang: Lang): string {
   if (!text) return "";
   const primary = text[lang]?.trim();
-  if (primary) return primary;
+  if (primary) return sanitizePortalText(primary);
   const fallback = text[lang === "ar" ? "en" : "ar"]?.trim();
-  return fallback || "";
+  return sanitizePortalText(fallback || "");
 }
 
 export const ROLE_META: Record<UserRole, { en: string; ar: string; badgeClass: string }> = {
@@ -242,6 +243,7 @@ export const UI_TEXT = {
       agenda: "Agenda",
       requirements: "Requirements",
       workflows: "Process Flows",
+      flows: "Portal Flow Catalog",
       notes: "Notes Hub",
       decisions: "Decisions",
       summary: "Summary & Closure",
@@ -362,6 +364,22 @@ export const UI_TEXT = {
     resetDemoData: "Reset Default Seed",
     keyboardHint: "Shortcuts: ← / → navigate · Space next step · E edit · F fullscreen",
     printFooter: "Tatweer MEA · Fazaa Unified System — Collaborative Meeting Workspace",
+    workspaceName: "Fazaa Meeting Workspace",
+    closeNavigation: "Close navigation",
+    openMenu: "Open menu",
+    toggleSidebar: "Toggle sidebar",
+    showSidebar: "Show sidebar",
+    collapseSidebar: "Collapse sidebar for full-width view",
+    fullscreen: "Toggle fullscreen",
+    onlineUsers: "online",
+    duplicateMeeting: "Duplicate Meeting",
+    loadingWorkspace: "Loading meeting workspace...",
+    noLiveMeeting: "There is no published meeting live right now. The agenda will appear automatically when its scheduled time starts.",
+    noMeetings: "No meetings are available for this account yet.",
+    serverUnavailable: "The workspace server is not reachable. Check that the Next.js server is running, then retry.",
+    smartGenerator: "Smart Story Meeting Generator",
+    preparingAudit: "Preparing audit...",
+    prepareAudit: "Prepare Full FU Audit Today",
   },
   ar: {
     brandSubtitle: "نظام فزعة الموحّد",
@@ -391,6 +409,7 @@ export const UI_TEXT = {
       agenda: "الأجندة",
       requirements: "المتطلبات",
       workflows: "مسارات العمل",
+      flows: "كتالوج مسارات المواقع",
       notes: "مركز الملاحظات",
       decisions: "القرارات",
       summary: "الملخص والإغلاق",
@@ -511,5 +530,21 @@ export const UI_TEXT = {
     resetDemoData: "استعادة البيانات الافتراضية",
     keyboardHint: "اختصارات: ← / → للتنقل · Space للخطوة التالية · E تعديل · F ملء الشاشة",
     printFooter: "تطوير (Tatweer MEA) · نظام فزعة الموحّد — مساحة عمل الاجتماعات التعاونية",
+    workspaceName: "مساحة اجتماع فزعة",
+    closeNavigation: "إغلاق القائمة",
+    openMenu: "فتح القائمة",
+    toggleSidebar: "تبديل القائمة الجانبية",
+    showSidebar: "إظهار القائمة الجانبية",
+    collapseSidebar: "إخفاء القائمة الجانبية لتوسيع العرض",
+    fullscreen: "تبديل ملء الشاشة",
+    onlineUsers: "متصل",
+    duplicateMeeting: "نسخ كاجتماع جديد",
+    loadingWorkspace: "جاري تحميل مساحة الاجتماع...",
+    noLiveMeeting: "لا يوجد اجتماع منشور ومفتوح الآن. ستظهر الأجندة تلقائياً عند بدء موعد الاجتماع.",
+    noMeetings: "لا توجد اجتماعات متاحة لهذا الحساب حالياً.",
+    serverUnavailable: "لا يمكن الوصول إلى خادم مساحة العمل. تأكد من تشغيل خادم Next.js ثم أعد المحاولة.",
+    smartGenerator: "مولّد اجتماعات قصص المستخدم الذكي",
+    preparingAudit: "جاري تجهيز التدقيق...",
+    prepareAudit: "تجهيز تدقيق FU الكامل اليوم",
   },
 } as const;

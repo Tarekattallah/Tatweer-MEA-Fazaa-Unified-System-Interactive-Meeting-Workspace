@@ -12,27 +12,13 @@ import type {
   NoteVisibility,
   WorkspaceSection,
 } from "@/types/meeting";
+import { isLocalizedText, isOneOf, isValidId, VALID_NOTE_CATEGORIES, VALID_NOTE_TARGET_TYPES, VALID_NOTE_VISIBILITIES } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
-
-const VALID_CATEGORIES: NoteCategory[] = [
-  "general",
-  "question",
-  "feedback",
-  "change_request",
-  "concern",
-  "action_item",
-];
-
-const VALID_VISIBILITIES: NoteVisibility[] = [
-  "personal",
-  "host_shared",
-  "all_participants",
-];
 
 export async function GET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
@@ -81,7 +67,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (content.length > 10000) {
       return NextResponse.json({ error: "Note content is too long" }, { status: 400 });
     }
-    if (!body.targetElementType || !body.targetElementId) {
+    if (!isOneOf(body.targetElementType, VALID_NOTE_TARGET_TYPES) || !isValidId(body.targetElementId)) {
       return NextResponse.json(
         { error: "targetElementType and targetElementId are required" },
         { status: 400 }
@@ -90,11 +76,17 @@ export async function POST(request: Request, context: RouteContext) {
     if (body.targetElementId.length > 200) {
       return NextResponse.json({ error: "Invalid target element" }, { status: 400 });
     }
+    if (body.targetElementTitle !== undefined && !isLocalizedText(body.targetElementTitle, 500)) {
+      return NextResponse.json({ error: "Invalid targetElementTitle" }, { status: 400 });
+    }
+    if (body.contextTrail !== undefined && !isLocalizedText(body.contextTrail, 2000)) {
+      return NextResponse.json({ error: "Invalid contextTrail" }, { status: 400 });
+    }
 
     const category: NoteCategory =
-      body.category && VALID_CATEGORIES.includes(body.category) ? body.category : "general";
+      isOneOf(body.category, VALID_NOTE_CATEGORIES) ? body.category : "general";
     const visibility: NoteVisibility =
-      body.visibility && VALID_VISIBILITIES.includes(body.visibility)
+      isOneOf(body.visibility, VALID_NOTE_VISIBILITIES)
         ? body.visibility
         : "host_shared";
 

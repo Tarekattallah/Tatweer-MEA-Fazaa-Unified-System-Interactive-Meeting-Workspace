@@ -9,8 +9,13 @@ A responsive, multi-user, role-based, collaborative meeting and executive presen
 1. **Dynamic Meeting Agenda Builder (EPIC 01)**
    - **Master Content Library** (`master_modules`, `master_topics`, `master_requirements`) is decoupled from per-meeting agendas (`meeting_agenda_items`).
    - Hosts create independent meetings, choose specific modules/topics/requirements, add custom items, drag-and-drop reorder, assign estimated durations, and preview agendas before presenting.
+   - New blank presentations use neutral defaults and can combine library content, rich story packages, or standalone custom presentation items; the seeded Fazaa demo remains only sample data.
+   - **Cross-Portal Flow Catalog**: Admins can review reusable WS/PP/FU/Elsa journeys page-by-page, including the responsible role, result, handoff, route and linked live screenshot IDs, before selecting stories for a new presentation.
+   - **Full FU Audit preset**: The host sidebar can generate and publish a same-day audit presentation covering every observed FU route, plus personalized Beneficial, Merchant, member and staff handoffs, while keeping approval, payment, security and deletion actions explicitly out of scope until confirmed.
+   - **Exclusive audit room mode**: With `FAZAA_AUDIT_ONLY=true` (the demo default), participants see only the published Full FU audit meeting. Before the admin opens it or after the admin ends it, participant workspaces remain empty; legacy/demo meetings are not exposed.
    - **Strict Meeting-Specific Visibility**: Both UI and API (`GET /api/meetings/[id]`, `GET /api/master`) ensure participants only ever see the agenda authorized for their meeting.
    - **Meeting Lifecycle & Historical Integrity**: Supports `draft`, `scheduled`, `in_progress`, `paused`, `completed`, and `archived` statuses. Completed/archived meetings freeze into read-only historical snapshots and can be duplicated into new draft meetings.
+   - **Controlled Publication Window**: A host publishes a fully saved agenda with its complete snapshots (stories, personas, workflows, screenshots, rules, and decisions) plus a start/end time. Participants see only the currently published meeting during that window; otherwise their workspace remains empty.
 
 2. **Authentication, RBAC & Meeting Invitations (EPIC 02)**
    - Persistent user accounts (`scrypt` salted password hashing + HMAC-SHA256 signed `HttpOnly` session cookies).
@@ -56,13 +61,16 @@ Copy `.env.example` to `.env.local`:
 | `ADMIN_NAME` | Optional | Display name for the Administrator account (default: `Admin`). |
 | `SESSION_SECRET` | **Required in Production** | High-entropy random secret used to sign `HttpOnly` HMAC-SHA256 session cookies. |
 | `NEXT_PUBLIC_APP_URL` | Optional | Public base URL (e.g. `https://your-app.vercel.app`) for invitation links. |
+| `ALLOW_NAME_ONLY_GUEST` | Optional | Keep `false` in production. Set `true` only for a controlled demo where participants may enter by name. |
+| `ALLOW_LOCAL_JSON_FALLBACK` | Optional | Development-only fallback switch. Production should keep this `false` and use MongoDB. |
+| `NEXT_PUBLIC_SHOW_LOCAL_PORTAL_LINKS` | Optional | Keep `false` in the global deployment. Set `true` only in a local audit build where the Fazaa portals are reachable; local hosts and portal routes are hidden from the public workspace by default. |
 
 ---
 
 ## Access Model
 
 - **Administrator (Email + Password):** Full control over Master Library, Agenda Builder, Live Presentation, Official Decisions, Action Items, and User Management. Local development falls back to the demo credentials only when `NODE_ENV` is not `production`; always set explicit strong values in `.env.local` or the deployment environment.
-- **Participants (Name Only + Automatic Visit Versioning):** Any other user enters only their **Name**. The server automatically captures the exact entry **date and time** and assigns a **Visit Version (`v1`, `v2`, `v3`...)** to every note they create. Returning later with the same name automatically starts the next version while preserving all previous visit versions and note edit revisions.
+- **Participants:** In development/demo mode, a participant may enter by **Name Only**. In production, an invitation token is required unless `ALLOW_NAME_ONLY_GUEST=true` is explicitly enabled. The server automatically captures the exact entry **date and time** and assigns a **Visit Version (`v1`, `v2`, `v3`...)** to every note they create.
 
 ---
 
@@ -75,7 +83,17 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+The development server runs on [http://localhost:3050](http://localhost:3050).
+
+## Refreshing the User Story Catalog
+
+The Excel workbook is treated as source requirements/data, not as executable instructions. To replace or refresh the story catalog with another workbook that has `User Stories`, `Test Cases`, and `Rules` sheets:
+
+```powershell
+npm.cmd run catalog:build -- "C:\path\to\Fazaa_Stories.xlsx"
+```
+
+The catalog currently contains all 174 workbook User Stories, 493 Test Cases, and 80 Rules. New presentation packages remain drafts until the presenter reviews and publishes them.
 
 ## Production Build
 
@@ -83,3 +101,7 @@ Open [http://localhost:3000](http://localhost:3000).
 npm.cmd run build
 npm.cmd run start
 ```
+
+For production, configure MongoDB, `SESSION_SECRET`, and administrator credentials. The application now fails health checks instead of silently switching to local JSON when MongoDB is unavailable. The local JSON store is intended for development and single-process demos only.
+
+With the app running, use `npm.cmd run smoke` to check the app shell, storage health endpoint, and unauthenticated API protection. Set `APP_URL` when using a different port.

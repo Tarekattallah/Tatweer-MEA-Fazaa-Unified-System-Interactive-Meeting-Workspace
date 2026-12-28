@@ -79,7 +79,7 @@ export function MeetingsManagerModal({
                 : "Reuse this workspace across all future Fazaa meetings (create, clone, import & export)"}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-white/10">
+          <button type="button" aria-label={lang === "ar" ? "إغلاق" : "Close"} onClick={onClose} className="p-1 rounded-lg hover:bg-white/10">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -159,6 +159,7 @@ export function MeetingsManagerModal({
                     <button
                       type="button"
                       onClick={() => onExportJson(m)}
+                      aria-label={t.exportJson}
                       className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
                       title={t.exportJson}
                     >
@@ -167,6 +168,7 @@ export function MeetingsManagerModal({
                     <button
                       type="button"
                       onClick={() => onClone(m)}
+                      aria-label={lang === "ar" ? "نسخ الاجتماع" : "Clone meeting"}
                       className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
                       title={lang === "ar" ? "نسخ الاجتماع" : "Clone Meeting"}
                     >
@@ -175,6 +177,7 @@ export function MeetingsManagerModal({
                     {meetings.length > 1 && (
                       <button
                         type="button"
+                        aria-label={lang === "ar" ? "حذف الاجتماع" : "Delete meeting"}
                         onClick={() => {
                           if (window.confirm(t.confirmDelete)) onDelete(m.id);
                         }}

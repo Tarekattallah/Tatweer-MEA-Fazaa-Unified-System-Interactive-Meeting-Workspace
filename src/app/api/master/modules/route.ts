@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRoles } from "@/lib/apiGuards";
 import { deleteMasterModule, logActivity, upsertMasterModule } from "@/lib/v2Store";
 import type { MasterModule } from "@/types/meeting";
+import { asTrimmedString, isLocalizedText } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -10,12 +11,19 @@ export async function POST(request: Request) {
   if (guard.error) return guard.error;
   try {
     const body = (await request.json()) as Partial<MasterModule>;
-    if (!body.code?.trim() || !body.title?.en?.trim()) {
+    const code = asTrimmedString(body.code, 30);
+    if (!code || !isLocalizedText(body.title, 500) || !body.title.en.trim()) {
       return NextResponse.json({ error: "Module code and English title are required" }, { status: 400 });
+    }
+    if (body.description !== undefined && !isLocalizedText(body.description, 2000)) {
+      return NextResponse.json({ error: "Invalid module description" }, { status: 400 });
+    }
+    if (body.order !== undefined && (!Number.isInteger(body.order) || body.order < 0 || body.order > 10000)) {
+      return NextResponse.json({ error: "Invalid module order" }, { status: 400 });
     }
     const mod: MasterModule = {
       id: body.id || `mod-${Date.now()}`,
-      code: body.code.trim(),
+      code,
       title: body.title,
       description: body.description || { en: "", ar: "" },
       icon: body.icon || "Layers",

@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const health = await checkStorageHealth();
-  return NextResponse.json(health);
+  return NextResponse.json(health, { status: health.connected ? 200 : 503 });
 }

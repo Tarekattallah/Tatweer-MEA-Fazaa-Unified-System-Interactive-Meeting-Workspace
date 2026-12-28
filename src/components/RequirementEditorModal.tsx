@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import Image from "next/image";
 import { ArrowDown, ArrowUp, Monitor, Plus, Trash2, X } from "lucide-react";
 import type {
   ConfigLists,
@@ -8,6 +9,7 @@ import type {
   LocalizedText,
   MasterRequirement,
   MasterTopic,
+  ScreenCallout,
 } from "@/types/meeting";
 import { pickText, UI_TEXT } from "@/lib/i18n";
 import { LIVE_SCREENSHOTS } from "@/data/liveScreenshots";
@@ -27,6 +29,13 @@ function emptyLoc(en = "", ar = ""): LocalizedText {
   return { en, ar };
 }
 
+const PIN_TONE: Record<NonNullable<ScreenCallout["tone"]>, string> = {
+  blue: "bg-[#1a56db]",
+  gold: "bg-amber-500",
+  emerald: "bg-emerald-600",
+  rose: "bg-rose-600",
+};
+
 export function RequirementEditorModal({
   initial,
   topics,
@@ -41,9 +50,13 @@ export function RequirementEditorModal({
   const isAr = lang === "ar";
   const [editLang, setEditLang] = useState<Lang>(lang);
   const [saving, setSaving] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [pinEditor, setPinEditor] = useState<{ screenIndex: number; pinIndex: number } | null>(null);
+  const [pinMode, setPinMode] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState("");
 
   const initialTopicId =
-    initial?.topicId || defaultTopicId || topics[0]?.id || "topic-tiers";
+    initial?.topicId || defaultTopicId || topics[0]?.id || "topic-general";
   const initialTopic = topics.find((tp) => tp.id === initialTopicId);
 
   const [form, setForm] = useState<MasterRequirement>(() =>
@@ -52,18 +65,18 @@ export function RequirementEditorModal({
       : {
           id: `req-${Date.now()}`,
           code: nextCode,
-          moduleId: initialTopic?.moduleId || "mod-m01",
+          moduleId: initialTopic?.moduleId || "module-general",
           topicId: initialTopicId,
           version: 0,
           title: emptyLoc(),
           requestedBy: emptyLoc("Not Specified", "غير محدد"),
-          source: configLists.sources[0] || "Demo Feedback",
-          sources: [configLists.sources[0] || "Demo Feedback"],
+          source: configLists.sources[0] || "Client Meeting",
+          sources: [configLists.sources[0] || "Client Meeting"],
           sourceRef: "",
           relatedUserStoryIds: [],
           relatedBusinessRules: [],
           affectedModules: [],
-          requirementType: configLists.requirementTypes[0] || "Change Request",
+          requirementType: configLists.requirementTypes[0] || "Presentation Content",
           currentState: emptyLoc(),
           requestedState: emptyLoc(),
           proposedImplementation: emptyLoc("PROPOSAL: ", "مقترح: "),
@@ -102,6 +115,58 @@ export function RequirementEditorModal({
     const [moved] = next.splice(idx, 1);
     next.splice(target, 0, moved);
     setForm({ ...form, workflow: next });
+  };
+
+  const handleImageUpload = (file: File) => {
+    setUploadError("");
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      setUploadError(isAr ? "ارفع PNG أو JPG أو WebP فقط." : "Upload PNG, JPG, or WebP only.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new window.Image();
+      image.onload = () => {
+        const maxWidth = 1440;
+        const scale = Math.min(1, maxWidth / image.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return setUploadError(isAr ? "تعذر معالجة الصورة." : "Could not process the image.");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const dataUri = canvas.toDataURL("image/webp", 0.82);
+        const base64 = dataUri.split(",")[1] || "";
+        const bytes = Math.floor(base64.length * 0.75);
+        if (bytes > 450 * 1024 || dataUri.length > 650000) {
+          setUploadError(isAr ? "الصورة أكبر من الحد المسموح بعد الضغط (450KB)." : "The compressed image exceeds the 450KB limit.");
+          return;
+        }
+        setForm((prev) => ({
+          ...prev,
+          screenshots: [...(prev.screenshots || []), {
+            id: `upload-scr-${Date.now()}`,
+            imageUrl: dataUri,
+            title: emptyLoc("Uploaded Portal Screen", "شاشة مرفوعة"),
+            caption: emptyLoc("Uploaded and compressed in the browser.", "تم رفع وضغط الصورة داخل المتصفح."),
+            portal: "Presentation",
+            callouts: [],
+          }],
+        }));
+      };
+      image.onerror = () => setUploadError(isAr ? "الصورة غير صالحة." : "The image is invalid.");
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const updateCallout = (screenIndex: number, pinIndex: number, patch: Partial<ScreenCallout>) => {
+    const nextScreens = [...(form.screenshots || [])];
+    const screen = nextScreens[screenIndex];
+    const callouts = [...(screen.callouts || [])];
+    callouts[pinIndex] = { ...callouts[pinIndex], ...patch };
+    nextScreens[screenIndex] = { ...screen, callouts };
+    setForm({ ...form, screenshots: nextScreens });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -217,7 +282,7 @@ export function RequirementEditorModal({
           {/* Row 1: Code, Topic, Title */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-600 mb-1">Code *</label>
+              <label className="block font-bold text-slate-600 mb-1">{isAr ? "الكود *" : "Code *"}</label>
               <input
                 type="text"
                 required
@@ -689,8 +754,8 @@ export function RequirementEditorModal({
                       ...(form.workflow || []),
                       {
                         id: `wf-${Date.now()}`,
-                        actor: configLists.actors?.[0] || "KAM",
-                        system: "Fazaa Unified",
+                        actor: configLists.actors?.[0] || "Presenter",
+                        system: "Presentation",
                         title: emptyLoc(),
                         description: emptyLoc(),
                       },
@@ -782,7 +847,7 @@ export function RequirementEditorModal({
                   </select>
                   <input
                     type="text"
-                    placeholder="System (e.g. Elsa / FU)"
+                    placeholder={isAr ? "النظام (مثال: Elsa / FU)" : "System (e.g. Elsa / FU)"}
                     value={st.system}
                     onChange={(e) => {
                       const next = [...form.workflow];
@@ -793,7 +858,7 @@ export function RequirementEditorModal({
                   />
                   <input
                     type="text"
-                    placeholder="Parallel Group (optional)"
+                    placeholder={isAr ? "مجموعة التوازي (اختياري)" : "Parallel Group (optional)"}
                     value={st.parallelGroup || ""}
                     onChange={(e) => {
                       const next = [...form.workflow];
@@ -808,7 +873,7 @@ export function RequirementEditorModal({
                   <input
                     type="text"
                     dir={editLang === "ar" ? "rtl" : "ltr"}
-                    placeholder="Branch label (optional)"
+                    placeholder={isAr ? "اسم الفرع (اختياري)" : "Branch label (optional)"}
                     value={st.branchLabel?.[editLang] || ""}
                     onChange={(e) => {
                       const next = [...form.workflow];
@@ -856,6 +921,47 @@ export function RequirementEditorModal({
                     className="rounded-lg border border-slate-200 px-2.5 py-1.5"
                   />
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-slate-100 pt-2">
+                  <select
+                    value={st.linkedScreenId || ""}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      const screen = (form.screenshots || []).find((item) => item.id === e.target.value);
+                      next[idx] = { ...next[idx], linkedScreenId: e.target.value || undefined, linkedCalloutId: screen?.callouts?.some((pin) => pin.id === next[idx].linkedCalloutId) ? next[idx].linkedCalloutId : undefined };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    className="rounded-lg border border-blue-200 bg-blue-50/40 px-2.5 py-1.5"
+                  >
+                    <option value="">{isAr ? "الشاشة المرتبطة (اختياري)" : "Linked screen (optional)"}</option>
+                    {(form.screenshots || []).map((screen) => <option key={screen.id} value={screen.id}>{screen.portal} · {screen.title.en || screen.title.ar}</option>)}
+                  </select>
+                  <select
+                    value={st.linkedCalloutId || ""}
+                    onChange={(e) => {
+                      const next = [...form.workflow];
+                      next[idx] = { ...next[idx], linkedCalloutId: e.target.value || undefined };
+                      setForm({ ...form, workflow: next });
+                    }}
+                    disabled={!st.linkedScreenId}
+                    className="rounded-lg border border-blue-200 bg-blue-50/40 px-2.5 py-1.5 disabled:opacity-50"
+                  >
+                    <option value="">{isAr ? "نقطة الشرح المرتبطة (اختياري)" : "Linked callout (optional)"}</option>
+                    {((form.screenshots || []).find((screen) => screen.id === st.linkedScreenId)?.callouts || []).map((pin) => <option key={pin.id} value={pin.id}>{pin.title.en || pin.title.ar}</option>)}
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  dir={editLang === "ar" ? "rtl" : "ltr"}
+                  placeholder={editLang === "ar" ? "ملاحظة الشاشة لهذه الخطوة (اختياري)" : "Screen note for this step (optional)"}
+                  value={st.screenNote?.[editLang] || ""}
+                  onChange={(e) => {
+                    const next = [...form.workflow];
+                    const previous = next[idx].screenNote || emptyLoc();
+                    next[idx] = { ...next[idx], screenNote: e.target.value ? { ...previous, [editLang]: e.target.value } : undefined };
+                    setForm({ ...form, workflow: next });
+                  }}
+                  className="w-full rounded-lg border border-blue-200 bg-blue-50/30 px-2.5 py-1.5"
+                />
               </div>
             ))}
           </div>
@@ -871,6 +977,11 @@ export function RequirementEditorModal({
                     : `Annotated Portal Screenshots (${(form.screenshots || []).length})`}
                 </span>
               </div>
+              <input ref={uploadInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleImageUpload(file); e.currentTarget.value = ""; }} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 font-semibold text-xs hover:bg-blue-100">
+                  {isAr ? "رفع صورة مضغوطة" : "Upload compressed image"}
+                </button>
               <button
                 type="button"
                 onClick={() =>
@@ -896,7 +1007,9 @@ export function RequirementEditorModal({
               >
                 <Plus className="w-3 h-3" /> {isAr ? "إضافة رابط صورة" : "Add Custom Screen"}
               </button>
+              </div>
             </div>
+            {uploadError && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">{uploadError}</div>}
 
             {/* Quick Pick from Captured Live Fazaa Screens */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -974,10 +1087,47 @@ export function RequirementEditorModal({
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button type="button" onClick={() => setPinMode(pinMode === idx ? null : idx)} className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${pinMode === idx ? "border-[#1B6CD6] bg-blue-100 text-[#0A2558]" : "border-slate-200 bg-white text-slate-700"}`}>
+                    {pinMode === idx ? (isAr ? "اضغط على الصورة لإضافة نقطة" : "Click image to place pin") : (isAr ? "تحرير النقاط بصرياً" : "Edit pins visually")}
+                  </button>
+                  <span className="text-[10px] text-slate-500">{isAr ? "اضغط على نقطة موجودة لتعديلها" : "Click an existing pin to edit it"}</span>
+                </div>
+                <div
+                  dir="ltr"
+                  className={`relative overflow-hidden rounded-xl border bg-slate-950 ${pinMode === idx ? "cursor-crosshair ring-2 ring-blue-300" : ""}`}
+                  onClick={(event) => {
+                    if (pinMode !== idx) return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const callout: ScreenCallout = {
+                      id: `callout-${Date.now()}`,
+                      x: Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)),
+                      y: Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)),
+                      title: emptyLoc("New callout", "نقطة شرح جديدة"),
+                      detail: emptyLoc("Describe this area.", "اكتب شرح هذه المنطقة."),
+                      tone: "blue",
+                    };
+                    setForm({ ...form, screenshots: (form.screenshots || []).map((item, itemIndex) => itemIndex === idx ? { ...item, callouts: [...(item.callouts || []), callout] } : item) });
+                    setPinEditor({ screenIndex: idx, pinIndex: (scr.callouts || []).length });
+                    setPinMode(null);
+                  }}
+                >
+                  <Image src={scr.imageUrl} alt={scr.title.en || scr.title.ar} width={960} height={600} unoptimized className="h-auto w-full select-none object-contain" />
+                  {(scr.callouts || []).map((pin, pinIndex) => <button key={pin.id} type="button" onClick={(event) => { event.stopPropagation(); setPinEditor({ screenIndex: idx, pinIndex }); }} style={{ left: `${pin.x}%`, top: `${pin.y}%` }} className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold text-white shadow-lg ${PIN_TONE[pin.tone || "blue"]} ${pinEditor?.screenIndex === idx && pinEditor.pinIndex === pinIndex ? "ring-4 ring-amber-300" : ""}`}>{pinIndex + 1}</button>)}
+                </div>
+                {pinEditor?.screenIndex === idx && form.screenshots?.[idx]?.callouts?.[pinEditor.pinIndex] && (() => {
+                  const pin = form.screenshots[idx].callouts![pinEditor.pinIndex];
+                  return <div className="grid grid-cols-1 gap-2 rounded-xl border border-blue-200 bg-blue-50/40 p-2 sm:grid-cols-2">
+                    <input type="text" value={pin.title[editLang]} onChange={(e) => updateCallout(idx, pinEditor.pinIndex, { title: { ...pin.title, [editLang]: e.target.value } })} placeholder={isAr ? "عنوان النقطة" : "Callout title"} className="rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                    <select value={pin.tone || "blue"} onChange={(e) => updateCallout(idx, pinEditor.pinIndex, { tone: e.target.value as ScreenCallout["tone"] })} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"><option value="blue">{isAr ? "أزرق" : "Blue"}</option><option value="gold">{isAr ? "ذهبي" : "Gold"}</option><option value="emerald">{isAr ? "أخضر" : "Emerald"}</option><option value="rose">{isAr ? "وردي" : "Rose"}</option></select>
+                    <textarea rows={2} value={pin.detail[editLang]} onChange={(e) => updateCallout(idx, pinEditor.pinIndex, { detail: { ...pin.detail, [editLang]: e.target.value } })} placeholder={isAr ? "تفاصيل النقطة" : "Callout detail"} className="rounded-lg border border-slate-200 px-2.5 py-1.5 sm:col-span-2" />
+                    <button type="button" onClick={() => { setForm({ ...form, screenshots: (form.screenshots || []).map((item, itemIndex) => itemIndex === idx ? { ...item, callouts: (item.callouts || []).filter((_, calloutIndex) => calloutIndex !== pinEditor.pinIndex) } : item) }); setPinEditor(null); }} className="justify-self-start rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">{isAr ? "حذف النقطة" : "Delete pin"}</button>
+                  </div>;
+                })()}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
-                    placeholder="Image URL (e.g. /screens/ws-membership.png)"
+                    placeholder={isAr ? "رابط الصورة (مثال: /screens/ws-membership.png)" : "Image URL (e.g. /screens/ws-membership.png)"}
                     value={scr.imageUrl}
                     onChange={(e) => {
                       const next = [...(form.screenshots || [])];
@@ -988,7 +1138,7 @@ export function RequirementEditorModal({
                   />
                   <input
                     type="text"
-                    placeholder="Portal / Live URL label"
+                    placeholder={isAr ? "اسم البوابة / الرابط الحي" : "Portal / Live URL label"}
                     value={scr.portal}
                     onChange={(e) => {
                       const next = [...(form.screenshots || [])];

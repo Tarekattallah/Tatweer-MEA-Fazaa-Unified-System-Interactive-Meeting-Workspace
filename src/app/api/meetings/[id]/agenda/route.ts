@@ -6,19 +6,13 @@ import {
   updateAgendaItemStatus,
 } from "@/lib/v2Store";
 import type { DiscussionStatus, MeetingAgendaItem } from "@/types/meeting";
+import { isLocalizedText, isValidId, isOneOf, VALID_DISCUSSION_STATUSES } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
-
-const VALID_DISCUSSION: DiscussionStatus[] = [
-  "not_started",
-  "in_progress",
-  "discussed",
-  "skipped",
-];
 
 export async function PUT(request: Request, context: RouteContext) {
   const { id } = await context.params;
@@ -45,7 +39,11 @@ export async function PUT(request: Request, context: RouteContext) {
         (item) =>
           !item ||
           (item.itemType !== "library_topic" && item.itemType !== "custom") ||
-          !Array.isArray(item.selectedRequirementIds)
+          !Array.isArray(item.selectedRequirementIds) ||
+          item.selectedRequirementIds.length > 300 ||
+          item.selectedRequirementIds.some((id) => !isValidId(id)) ||
+          (item.itemType === "custom" &&
+            (!isLocalizedText(item.customTitle, 500) || !isLocalizedText(item.customDescription, 5000)))
       )
     ) {
       return NextResponse.json({ error: "Invalid agenda items" }, { status: 400 });
@@ -83,7 +81,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (!body.agendaItemId) {
       return NextResponse.json({ error: "agendaItemId is required" }, { status: 400 });
     }
-    if (body.discussionStatus && !VALID_DISCUSSION.includes(body.discussionStatus)) {
+    if (body.discussionStatus && !isOneOf(body.discussionStatus, VALID_DISCUSSION_STATUSES)) {
       return NextResponse.json({ error: "Invalid discussionStatus" }, { status: 400 });
     }
     if (

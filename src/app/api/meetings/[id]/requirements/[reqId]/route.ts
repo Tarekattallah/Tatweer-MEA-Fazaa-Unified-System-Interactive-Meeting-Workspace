@@ -5,6 +5,7 @@ import {
   updateMeetingScopedRequirement,
 } from "@/lib/v2Store";
 import type { MasterRequirement } from "@/types/meeting";
+import { validateVisualRequirementData } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export async function PUT(
 
   try {
     const body = (await req.json()) as MasterRequirement;
+    const visualError = validateVisualRequirementData(body.screenshots, body.workflow);
+    if (visualError) return NextResponse.json({ error: visualError }, { status: 400 });
     const saved = await updateMeetingScopedRequirement(
       meetingId,
       { ...body, id: reqId },

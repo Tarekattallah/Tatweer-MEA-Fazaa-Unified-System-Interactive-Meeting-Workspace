@@ -176,7 +176,7 @@ export default function InlineNoteCallout({
           type="button"
           onClick={onClose}
           className="p-1 rounded-lg bg-white/10 hover:bg-white/20 shrink-0"
-          aria-label="Close note preview"
+        aria-label={isAr ? "إغلاق معاينة الملاحظة" : "Close note preview"}
         >
           <X className="w-3.5 h-3.5" />
         </button>

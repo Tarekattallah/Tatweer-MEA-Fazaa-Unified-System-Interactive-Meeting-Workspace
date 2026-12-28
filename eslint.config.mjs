@@ -9,7 +9,7 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 const config = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
-    ignores: [".next/**", "node_modules/**", "out/**", "data/*.local.json"],
+    ignores: [".next/**", ".next-local/**", "node_modules/**", "out/**", "data/*.local.json"],
   },
   {
     files: ["src/lib/v2Store.ts"],

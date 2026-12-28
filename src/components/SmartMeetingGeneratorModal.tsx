@@ -189,6 +189,15 @@ export default function SmartMeetingGeneratorModal({
     });
   };
 
+  const selectAllStories = () => {
+    if (!catalog) return;
+    setOnlyLiveFilter(false);
+    setActivePersonaFilter("all");
+    setActiveModuleFilter("all");
+    setSearchQuery("");
+    setSelectedIds(new Set(catalog.stories.map((story) => story.storyId)));
+  };
+
   const selectLiveDiscoveries = () => {
     if (!catalog) return;
     setOnlyLiveFilter(true);
@@ -227,7 +236,8 @@ export default function SmartMeetingGeneratorModal({
           groupBy,
           includeScreenshots,
           includeTestCases,
-          status: "in_progress",
+          // New packages stay private until the admin reviews and publishes them.
+          status: "draft",
         }),
       });
       const data = await res.json();
@@ -298,7 +308,7 @@ export default function SmartMeetingGeneratorModal({
             <input
               value={titleEn}
               onChange={(e) => setTitleEn(e.target.value)}
-              placeholder="e.g. Merchant Onboarding & Offers Flow Review"
+              placeholder={isAr ? "مثال: مراجعة مسار التاجر والعروض" : "e.g. Merchant Onboarding & Offers Flow Review"}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#1a56db] focus:outline-none"
             />
           </div>
@@ -329,7 +339,7 @@ export default function SmartMeetingGeneratorModal({
             <label className="mb-1 block text-[11px] font-bold text-slate-600">
               {isAr ? "تجميع محاور الأجندة حسب" : "Group Agenda Topics By"}
             </label>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-white p-1 border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 rounded-lg bg-white p-1 border border-slate-200">
               {(
                 [
                   { id: "persona", en: "Persona", ar: "الدور" },
@@ -516,6 +526,18 @@ export default function SmartMeetingGeneratorModal({
                       {isAr
                         ? `تحديد/إلغاء الظاهر (${filteredStories.length})`
                         : `Toggle Visible (${filteredStories.length})`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={selectAllStories}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>
+                      {isAr
+                        ? `تحديد كل القصص (${catalog?.stories.length || 0})`
+                        : `Select All Stories (${catalog?.stories.length || 0})`}
                     </span>
                   </button>
                   {selectedIds.size > 0 && (

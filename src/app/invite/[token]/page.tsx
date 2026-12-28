@@ -17,6 +17,35 @@ interface InviteInfo {
   clientName: LocalizedText;
 }
 
+const INVITE_TEXT = {
+  en: {
+    validating: "Validating meeting invitation...",
+    invalidTitle: "Invalid Invitation Link",
+    invalidBody: "This meeting link could not be found.",
+    invalidError: "This meeting invitation link is invalid or no longer active.",
+    networkError: "Could not validate invitation link.",
+    workspace: "Go to Workspace",
+    date: "Date:",
+    signedIn: "Signed in as:",
+    scope: "Joining this link grants access exclusively to the authorized agenda of this meeting.",
+    joining: "Joining Meeting...",
+    join: "Join Meeting Workspace",
+  },
+  ar: {
+    validating: "جارٍ التحقق من دعوة الاجتماع...",
+    invalidTitle: "رابط الدعوة غير صالح",
+    invalidBody: "لم يتم العثور على رابط الاجتماع.",
+    invalidError: "رابط دعوة الاجتماع غير صالح أو لم يعد نشطاً.",
+    networkError: "تعذّر التحقق من رابط الدعوة.",
+    workspace: "الذهاب إلى مساحة العمل",
+    date: "التاريخ:",
+    signedIn: "تم تسجيل الدخول باسم:",
+    scope: "هذا الرابط يمنحك الوصول فقط إلى الأجندة المصرح بها لهذا الاجتماع.",
+    joining: "جارٍ الانضمام للاجتماع...",
+    join: "الانضمام إلى مساحة الاجتماع",
+  },
+} as const;
+
 export default function InvitePage() {
   const params = useParams<{ token: string }>();
   const router = useRouter();
@@ -28,6 +57,12 @@ export default function InvitePage() {
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const text = INVITE_TEXT[lang];
+
+  useEffect(() => {
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     let active = true;
@@ -39,7 +74,7 @@ export default function InvitePage() {
         ]);
         if (!active) return;
         if (!invRes.ok) {
-          setError("This meeting invitation link is invalid or no longer active.");
+          setError(INVITE_TEXT[lang].invalidError);
         } else {
           const invData = await invRes.json();
           setInvite(invData.invite);
@@ -49,7 +84,7 @@ export default function InvitePage() {
           setUser(meData.user || null);
         }
       } catch {
-        if (active) setError("Could not validate invitation link.");
+        if (active) setError(INVITE_TEXT[lang].networkError);
       } finally {
         if (active) setLoading(false);
       }
@@ -57,7 +92,7 @@ export default function InvitePage() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, lang]);
 
   const handleJoinNow = async () => {
     if (!invite) return;
@@ -68,13 +103,13 @@ export default function InvitePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Unable to join meeting");
+        setError(data.error || (lang === "ar" ? "تعذّر الانضمام إلى الاجتماع" : "Unable to join meeting"));
         setJoining(false);
         return;
       }
       router.push(`/?meeting=${encodeURIComponent(data.meetingId)}`);
     } catch {
-      setError("Network error while joining meeting.");
+      setError(lang === "ar" ? "حدث خطأ في الشبكة أثناء الانضمام إلى الاجتماع." : "Network error while joining meeting.");
       setJoining(false);
     }
   };
@@ -84,7 +119,7 @@ export default function InvitePage() {
       <div className="min-h-screen bg-[#071936] text-white flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm">
           <Loader2 className="w-5 h-5 animate-spin text-[#00A8E8]" />
-          <span>Validating meeting invitation...</span>
+          <span>{text.validating}</span>
         </div>
       </div>
     );
@@ -95,16 +130,16 @@ export default function InvitePage() {
       <div className="min-h-screen bg-[#071936] text-white flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-6 text-center shadow-2xl">
           <ShieldAlert className="w-10 h-10 text-rose-600 mx-auto mb-3" />
-          <h1 className="text-lg font-bold text-[#0A2558]">Invalid Invitation Link</h1>
+          <h1 className="text-lg font-bold text-[#0A2558]">{text.invalidTitle}</h1>
           <p className="text-sm text-slate-600 mt-1.5">
-            {error || "This meeting link could not be found."}
+            {error || text.invalidBody}
           </p>
           <button
             type="button"
             onClick={() => router.push("/")}
             className="mt-5 px-4 py-2 rounded-xl bg-[#0A2558] text-white text-sm font-semibold hover:bg-[#0F3E8C]"
           >
-            Go to Workspace
+            {text.workspace}
           </button>
         </div>
       </div>
@@ -153,19 +188,19 @@ export default function InvitePage() {
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-[#1B6CD6]" />
             <span>
-              <strong>Date:</strong> {invite.meetingDate}
+              <strong>{text.date}</strong> {invite.meetingDate}
             </span>
           </div>
           <div className="flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-emerald-600" />
             <span>
-              <strong>Signed in as:</strong> {user.fullName} ({user.email})
+              <strong>{text.signedIn}</strong> {user.fullName} ({user.email})
             </span>
           </div>
         </div>
 
         <p className="text-xs text-slate-500 mt-4">
-          Joining this link grants access exclusively to the authorized agenda of this meeting.
+          {text.scope}
         </p>
 
         <button
@@ -179,7 +214,7 @@ export default function InvitePage() {
           ) : (
             <CheckCircle2 className="w-4 h-4" />
           )}
-          {joining ? "Joining Meeting..." : "Join Meeting Workspace"}
+          {joining ? text.joining : text.join}
         </button>
       </div>
     </div>

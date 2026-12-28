@@ -187,6 +187,38 @@ export function buildWorkflowFromStory(story: CatalogStory): WorkflowStep[] {
   ];
 }
 
+function linkWorkflowToScreens(workflow: WorkflowStep[], screenshots: MasterRequirement["screenshots"]): WorkflowStep[] {
+  if (!screenshots?.length) return workflow;
+  const allCallouts = screenshots.flatMap((screen) =>
+    (screen.callouts || []).map((callout) => ({ screen, callout }))
+  );
+  return workflow.map((step) => {
+    const haystack = `${step.title.en} ${step.description.en} ${step.actor} ${step.system}`.toLowerCase();
+    const match = allCallouts
+      .map((candidate) => {
+        const text = `${candidate.callout.title.en} ${candidate.callout.detail.en}`.toLowerCase();
+        const score = text.split(/\s+/).filter((word) => word.length > 3 && haystack.includes(word)).length;
+        return { ...candidate, score };
+      })
+      .sort((a, b) => b.score - a.score)[0];
+    // Never attach an unrelated screenshot just to fill the slot. The
+    // presenter must see an explicit capture gap instead of false evidence.
+    const screen = match?.score ? match.screen : undefined;
+    const callout = match?.score ? match.callout : undefined;
+    return {
+      ...step,
+      linkedScreenId: screen?.id,
+      linkedCalloutId: callout?.id,
+      screenNote: callout
+        ? {
+            en: `Spotlight: ${callout.title.en}`,
+            ar: `التركيز: ${callout.title.ar}`,
+          }
+        : undefined,
+    };
+  });
+}
+
 export function convertCatalogStoryToRequirement(
   story: CatalogStory,
   meetingId: string,
@@ -198,7 +230,7 @@ export function convertCatalogStoryToRequirement(
   const screenshots = options.includeScreenshots
     ? matchScreenshotsForStory(story)
     : [];
-  const workflow = buildWorkflowFromStory(story);
+  const workflow = linkWorkflowToScreens(buildWorkflowFromStory(story), screenshots);
 
   const scopeSummaryEn =
     story.inScope.length > 0

@@ -36,6 +36,7 @@ import type {
   ResolvedAgendaTopic,
 } from "@/types/meeting";
 import { MEETING_STATUS_META, pickText, UI_TEXT } from "@/lib/i18n";
+import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/meetingVisibility";
 
 interface AgendaBuilderSectionProps {
   meeting: MeetingRecord;
@@ -47,6 +48,7 @@ interface AgendaBuilderSectionProps {
   onRefreshWorkspace: () => Promise<void>;
   onDuplicateMeeting: () => Promise<void>;
   onDeleteMeeting: () => Promise<void>;
+  onPublishMeeting: (schedule: { startAt: string; endAt?: string }) => Promise<void>;
   onOpenSmartGenerator?: () => void;
   onCreateNewMeeting: (payload: {
     titleEn: string;
@@ -65,6 +67,45 @@ const LIFECYCLE_STATUSES: MeetingStatus[] = [
   "archived",
 ];
 
+function buildCustomContentRequirement(
+  meetingId: string,
+  itemId: string,
+  title: { en: string; ar: string },
+  description: { en: string; ar: string }
+): MasterRequirement {
+  const now = new Date().toISOString();
+  return {
+    id: `custom-req-${meetingId}-${itemId}`,
+    code: `SLIDE-${Date.now()}`,
+    moduleId: "module-general",
+    topicId: itemId,
+    version: 1,
+    title,
+    requestedBy: { en: "Not Specified", ar: "غير محدد" },
+    source: "Client Meeting",
+    sources: ["Client Meeting"],
+    sourceRef: "",
+    relatedUserStoryIds: [],
+    relatedBusinessRules: [],
+    affectedModules: [],
+    requirementType: "Presentation Content",
+    currentState: description,
+    requestedState: { en: "", ar: "" },
+    proposedImplementation: { en: "", ar: "" },
+    impactAnalysis: { en: "", ar: "" },
+    dependencies: [],
+    acceptanceCriteria: [],
+    decisionQuestions: [],
+    showBeforeAfter: false,
+    beforeAfter: [],
+    showWorkflow: false,
+    workflowTitle: { en: "", ar: "" },
+    workflow: [],
+    storyOrigin: "master",
+    updatedAt: now,
+  };
+}
+
 export default function AgendaBuilderSection({
   meeting,
   agenda,
@@ -75,6 +116,7 @@ export default function AgendaBuilderSection({
   onRefreshWorkspace,
   onDuplicateMeeting,
   onDeleteMeeting,
+  onPublishMeeting,
   onOpenSmartGenerator,
   onCreateNewMeeting,
 }: AgendaBuilderSectionProps) {
@@ -111,6 +153,10 @@ export default function AgendaBuilderSection({
   const [showPresentationConfig, setShowPresentationConfig] = useState(false);
   const [meetingDate, setMeetingDate] = useState(meeting.meetingDate);
   const [status, setStatus] = useState<MeetingStatus>(meeting.status);
+  const [scheduledStartAt, setScheduledStartAt] = useState(
+    toDateTimeLocalValue(meeting.scheduledStartAt)
+  );
+  const [scheduledEndAt, setScheduledEndAt] = useState(toDateTimeLocalValue(meeting.scheduledEndAt));
 
   // Local editable agenda items
   const [draftItems, setDraftItems] = useState<MeetingAgendaItem[]>([]);
@@ -156,6 +202,8 @@ export default function AgendaBuilderSection({
     setLists(meeting.configLists);
     setMeetingDate(meeting.meetingDate);
     setStatus(meeting.status);
+    setScheduledStartAt(toDateTimeLocalValue(meeting.scheduledStartAt));
+    setScheduledEndAt(toDateTimeLocalValue(meeting.scheduledEndAt));
   }, [meeting]);
 
   useEffect(() => {
@@ -171,6 +219,7 @@ export default function AgendaBuilderSection({
         estimatedMinutes: ag.estimatedMinutes || 15,
         customTitle: ag.itemType === "custom" ? ag.title : undefined,
         customDescription: ag.itemType === "custom" ? ag.subtitle : undefined,
+        requirementSnapshots: ag.itemType === "custom" ? ag.requirements : undefined,
         discussionStatus: ag.discussionStatus,
         completed: ag.completed,
         updatedAt: new Date().toISOString(),
@@ -272,17 +321,26 @@ export default function AgendaBuilderSection({
     if (isReadOnly || (!customTitleEn.trim() && !customTitleAr.trim())) return;
     const en = customTitleEn.trim() || customTitleAr.trim();
     const ar = customTitleAr.trim() || customTitleEn.trim();
+    const itemId = `ag-custom-${Date.now()}`;
+    const customTitle = { en, ar };
+    const customDescription = {
+      en: "Custom presentation content",
+      ar: "محتوى عرض تقديمي مخصص",
+    };
     setDraftItems((prev) => [
       ...prev,
       {
-        id: `ag-custom-${Date.now()}`,
+        id: itemId,
         meetingId: meeting.id,
         order: prev.length + 1,
         itemType: "custom",
         selectedRequirementIds: [],
         estimatedMinutes: customMinutes || 15,
-        customTitle: { en, ar },
-        customDescription: { en: "Custom meeting discussion item", ar: "بند نقاش مخصص للاجتماع" },
+        customTitle,
+        customDescription,
+        requirementSnapshots: [
+          buildCustomContentRequirement(meeting.id, itemId, customTitle, customDescription),
+        ],
         discussionStatus: "not_started",
         completed: false,
         updatedAt: new Date().toISOString(),
@@ -290,6 +348,43 @@ export default function AgendaBuilderSection({
     ]);
     setCustomTitleEn("");
     setCustomTitleAr("");
+  };
+
+  const updateCustomContent = (
+    itemId: string,
+    field: "customTitle" | "customDescription",
+    langKey: Lang,
+    value: string
+  ) => {
+    setDraftItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId || item.itemType !== "custom") return item;
+        const nextValue = {
+          en: item[field]?.en || "",
+          ar: item[field]?.ar || "",
+          [langKey]: value,
+        };
+        const currentTitle = field === "customTitle" ? nextValue : item.customTitle || { en: "", ar: "" };
+        const currentDescription =
+          field === "customDescription"
+            ? nextValue
+            : item.customDescription || { en: "", ar: "" };
+        const currentRequirement = item.requirementSnapshots?.[0] ||
+          buildCustomContentRequirement(meeting.id, item.id, currentTitle, currentDescription);
+        return {
+          ...item,
+          [field]: nextValue,
+          requirementSnapshots: [
+            {
+              ...currentRequirement,
+              title: currentTitle,
+              currentState: currentDescription,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+        };
+      })
+    );
   };
 
   const moveItem = (index: number, dir: -1 | 1) => {
@@ -315,7 +410,7 @@ export default function AgendaBuilderSection({
     setDragIndex(null);
   };
 
-  const handleSaveAll = async () => {
+  const handleSaveAll = async (): Promise<boolean> => {
     setSaving(true);
     setFeedback(null);
     try {
@@ -342,13 +437,19 @@ export default function AgendaBuilderSection({
           configLists: lists,
           meetingDate,
           status,
+          ...(fromDateTimeLocalValue(scheduledStartAt)
+            ? { scheduledStartAt: fromDateTimeLocalValue(scheduledStartAt) }
+            : {}),
+          ...(fromDateTimeLocalValue(scheduledEndAt)
+            ? { scheduledEndAt: fromDateTimeLocalValue(scheduledEndAt) }
+            : {}),
         }),
       });
       if (!metaRes.ok) {
         const err = await metaRes.json();
         setFeedback(err.error || "Failed to save meeting settings");
         setSaving(false);
-        return;
+        return false;
       }
 
       if (!isReadOnly && status !== "completed" && status !== "archived") {
@@ -361,16 +462,28 @@ export default function AgendaBuilderSection({
           const err = await agRes.json();
           setFeedback(err.error || "Failed to save agenda");
           setSaving(false);
-          return;
+          return false;
         }
       }
 
       await onRefreshWorkspace();
       setFeedback(isAr ? "تم حفظ إعدادات وأجندة الاجتماع بنجاح" : "Meeting settings & agenda saved!");
       setTimeout(() => setFeedback(null), 3000);
+      return true;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handlePublishMeeting = async () => {
+    const startAt = fromDateTimeLocalValue(scheduledStartAt);
+    const endAt = fromDateTimeLocalValue(scheduledEndAt);
+    if (!startAt) {
+      setFeedback(isAr ? "حدد موعد بداية الاجتماع قبل النشر" : "Set a start time before publishing");
+      return;
+    }
+    const saved = await handleSaveAll();
+    if (saved) await onPublishMeeting({ startAt, ...(endAt ? { endAt } : {}) });
   };
 
   const inviteLink =
@@ -533,6 +646,20 @@ export default function AgendaBuilderSection({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={handlePublishMeeting}
+              disabled={isReadOnly || saving}
+              className="px-3 py-1 rounded-full text-[11px] font-extrabold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {meeting.isPublished
+                ? isAr
+                  ? "إعادة نشر النسخة الحالية"
+                  : "Republish Current Version"
+                : isAr
+                  ? "نشر الاجتماع للمشاركين"
+                  : "Publish to Participants"}
+            </button>
           </div>
         </div>
 
@@ -545,6 +672,32 @@ export default function AgendaBuilderSection({
               type="text"
               value={titleEn}
               onChange={(e) => setTitleEn(e.target.value)}
+              disabled={isReadOnly}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <Clock className="w-3 h-3 inline me-1" />
+              {isAr ? "موعد بداية العرض" : "Presentation Start"}
+            </label>
+            <input
+              type="datetime-local"
+              value={scheduledStartAt}
+              onChange={(e) => setScheduledStartAt(e.target.value)}
+              disabled={isReadOnly}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <Clock className="w-3 h-3 inline me-1" />
+              {isAr ? "موعد نهاية العرض (اختياري)" : "Presentation End (optional)"}
+            </label>
+            <input
+              type="datetime-local"
+              value={scheduledEndAt}
+              onChange={(e) => setScheduledEndAt(e.target.value)}
               disabled={isReadOnly}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
             />
@@ -635,7 +788,7 @@ export default function AgendaBuilderSection({
               {/* Presentation Header & Summary */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Eyebrow (EN)</label>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "العنوان التمهيدي (EN)" : "Eyebrow (EN)"}</label>
                   <input
                     type="text"
                     disabled={isReadOnly}
@@ -656,7 +809,7 @@ export default function AgendaBuilderSection({
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Facilitator</label>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "مقدم الاجتماع" : "Facilitator"}</label>
                   <input
                     type="text"
                     disabled={isReadOnly}
@@ -666,7 +819,7 @@ export default function AgendaBuilderSection({
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Subtitle (EN)</label>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "العنوان الفرعي (EN)" : "Subtitle (EN)"}</label>
                   <input
                     type="text"
                     disabled={isReadOnly}
@@ -687,7 +840,7 @@ export default function AgendaBuilderSection({
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Client / System Name</label>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "اسم العميل / النظام" : "Client / System Name"}</label>
                   <input
                     type="text"
                     disabled={isReadOnly}
@@ -702,7 +855,7 @@ export default function AgendaBuilderSection({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Overview Summary (EN)</label>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "ملخص النظرة العامة (EN)" : "Overview Summary (EN)"}</label>
                   <textarea
                     rows={2}
                     disabled={isReadOnly}
@@ -755,7 +908,7 @@ export default function AgendaBuilderSection({
                   <div key={k.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                     <input
                       disabled={isReadOnly}
-                      placeholder="Value (e.g. 174)"
+                      placeholder={isAr ? "القيمة (مثال: 174)" : "Value (e.g. 174)"}
                       value={k.value}
                       onChange={(e) =>
                         setKpis((prev) =>
@@ -766,7 +919,7 @@ export default function AgendaBuilderSection({
                     />
                     <input
                       disabled={isReadOnly}
-                      placeholder="Label (EN)"
+                      placeholder={isAr ? "العنوان (EN)" : "Label (EN)"}
                       value={k.label.en}
                       onChange={(e) =>
                         setKpis((prev) =>
@@ -793,7 +946,7 @@ export default function AgendaBuilderSection({
                     />
                     <input
                       disabled={isReadOnly}
-                      placeholder="Sublabel"
+                      placeholder={isAr ? "العنوان التوضيحي" : "Sublabel"}
                       value={isAr ? k.sublabel.ar : k.sublabel.en}
                       onChange={(e) =>
                         setKpis((prev) =>
@@ -829,7 +982,7 @@ export default function AgendaBuilderSection({
                   <div className="font-bold text-[#0A2558]">
                     {isAr ? "أرقام مخطط التغطية (Story Coverage)" : "Story Coverage Chart Numbers"}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                       <label className="text-[10px] font-semibold text-emerald-700">{t.covered}</label>
                       <input
@@ -878,7 +1031,7 @@ export default function AgendaBuilderSection({
                   </div>
                   <input
                     disabled={isReadOnly}
-                    placeholder="Implementation Phases (Phase 1, Phase 2...)"
+                    placeholder={isAr ? "مراحل التنفيذ (المرحلة 1، المرحلة 2...)" : "Implementation Phases (Phase 1, Phase 2...)"}
                     value={(lists.phases || []).join(", ")}
                     onChange={(e) =>
                       setLists({
@@ -893,7 +1046,7 @@ export default function AgendaBuilderSection({
                   />
                   <input
                     disabled={isReadOnly}
-                    placeholder="Actors (KAM, Legal, Finance, Partner...)"
+                    placeholder={isAr ? "الأدوار (KAM، القانوني، المالية، الشريك...)" : "Actors (KAM, Legal, Finance, Partner...)"}
                     value={(lists.actors || []).join(", ")}
                     onChange={(e) =>
                       setLists({
@@ -1055,7 +1208,7 @@ export default function AgendaBuilderSection({
                   value={customTitleEn}
                   onChange={(e) => setCustomTitleEn(e.target.value)}
                   disabled={isReadOnly}
-                  placeholder="Custom item title (EN)"
+                  placeholder={isAr ? "عنوان البند المخصص (EN)" : "Custom item title (EN)"}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
                 />
                 <input
@@ -1197,7 +1350,7 @@ export default function AgendaBuilderSection({
                               setDraftItems((prev) => prev.filter((x) => x.id !== item.id))
                             }
                             className="p-1 rounded hover:bg-rose-100 text-rose-600 disabled:opacity-30"
-                            title="Remove"
+                            title={isAr ? "إزالة" : "Remove"}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1210,23 +1363,9 @@ export default function AgendaBuilderSection({
                           <input
                             type="text"
                             disabled={isReadOnly}
-                            placeholder="Custom Title (EN)"
+                            placeholder={isAr ? "العنوان المخصص (EN)" : "Custom Title (EN)"}
                             value={item.customTitle?.en || ""}
-                            onChange={(e) =>
-                              setDraftItems((prev) =>
-                                prev.map((x) =>
-                                  x.id === item.id
-                                    ? {
-                                        ...x,
-                                        customTitle: {
-                                          en: e.target.value,
-                                          ar: x.customTitle?.ar || "",
-                                        },
-                                      }
-                                    : x
-                                )
-                              )
-                            }
+                            onChange={(e) => updateCustomContent(item.id, "customTitle", "en", e.target.value)}
                             className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                           />
                           <input
@@ -1235,23 +1374,31 @@ export default function AgendaBuilderSection({
                             disabled={isReadOnly}
                             placeholder="عنوان البند (AR)"
                             value={item.customTitle?.ar || ""}
-                            onChange={(e) =>
-                              setDraftItems((prev) =>
-                                prev.map((x) =>
-                                  x.id === item.id
-                                    ? {
-                                        ...x,
-                                        customTitle: {
-                                          en: x.customTitle?.en || "",
-                                          ar: e.target.value,
-                                        },
-                                      }
-                                    : x
-                                )
-                              )
-                            }
+                            onChange={(e) => updateCustomContent(item.id, "customTitle", "ar", e.target.value)}
                             className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                           />
+                          <textarea
+                            rows={2}
+                            disabled={isReadOnly}
+                            placeholder={isAr ? "محتوى العرض / الوصف (EN)" : "Presentation content / description (EN)"}
+                            value={item.customDescription?.en || ""}
+                            onChange={(e) => updateCustomContent(item.id, "customDescription", "en", e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs sm:col-span-1"
+                          />
+                          <textarea
+                            rows={2}
+                            dir="rtl"
+                            disabled={isReadOnly}
+                            placeholder="محتوى / وصف البند (AR)"
+                            value={item.customDescription?.ar || ""}
+                            onChange={(e) => updateCustomContent(item.id, "customDescription", "ar", e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs sm:col-span-1"
+                          />
+                          <p className="text-[10px] text-slate-500 sm:col-span-2">
+                            {isAr
+                              ? "هذا بند عرض مستقل. استخدم المكتبة المركزية لإضافة Workflow أو User Story أو Persona أو Test Cases أو صور عند الحاجة."
+                              : "This is a standalone presentation item. Use the Master Library when you need a workflow, user story, persona, test cases, or screens."}
+                          </p>
                         </div>
                       )}
 
@@ -1447,7 +1594,7 @@ export default function AgendaBuilderSection({
             <div className="space-y-3">
               <input
                 type="text"
-                placeholder="Meeting Title (EN)"
+                placeholder={isAr ? "عنوان الاجتماع (EN)" : "Meeting Title (EN)"}
                 value={newTitleEn}
                 onChange={(e) => setNewTitleEn(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
@@ -1462,7 +1609,7 @@ export default function AgendaBuilderSection({
               />
               <input
                 type="text"
-                placeholder="Meeting Objective (EN)"
+                placeholder={isAr ? "هدف الاجتماع (EN)" : "Meeting Objective (EN)"}
                 value={newObjEn}
                 onChange={(e) => setNewObjEn(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"

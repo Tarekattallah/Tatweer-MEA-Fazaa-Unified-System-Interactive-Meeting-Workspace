@@ -180,7 +180,7 @@ export default function QuickTripleClickComposer({
             className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0052CC] resize-none"
           />
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as NoteCategory)}

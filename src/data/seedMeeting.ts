@@ -44,6 +44,15 @@ export const DEFAULT_CONFIG_LISTS: ConfigLists = {
   phases: ["Phase 1 (Launch)", "Phase 1.5 (Fast Follow)", "Phase 2", "Backlog", "Out of Scope"],
 };
 
+/** Neutral defaults used by new blank presentations. The seeded Fazaa demo keeps its own lists. */
+export const GENERIC_CONFIG_LISTS: ConfigLists = {
+  sources: ["Client Brief", "Workshop Notes", "Product Requirements", "Test Cases", "Design Review", "Other"],
+  requirementTypes: ["Presentation Content", "User Story", "Use Case", "Requirement", "Decision", "Demo", "Other"],
+  modules: ["General", "Product", "Operations", "Technology", "People", "Finance", "Customer Experience"],
+  actors: ["Presenter", "Product Owner", "Business User", "Engineering", "Design", "QA", "Operations", "Management"],
+  phases: ["Now", "Next", "Later", "Backlog", "Out of Scope"],
+};
+
 export function createDefaultSeedMeeting(): Meeting {
   const now = new Date().toISOString();
 

@@ -1,20 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import {
   ArrowRight,
   CalendarClock,
+  Cpu,
   Eye,
   EyeOff,
   Globe,
   History,
   Lock,
   MessageSquarePlus,
+  RefreshCw,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
 import type { Lang, PublicUser } from "@/types/meeting";
-import { TatweerLogo } from "@/components/TatweerLogo";
 import TatweerLogo3DTilt from "@/components/TatweerLogo3DTilt";
 
 interface AuthGateProps {
@@ -128,38 +130,94 @@ export default function AuthGate({
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className="min-h-screen bg-[#061436] text-white flex flex-col justify-between p-4 sm:p-6 lg:p-8"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle at 22% 50%, rgba(0, 82, 204, 0.24), transparent 48%), radial-gradient(circle at 86% 82%, rgba(229, 185, 75, 0.14), transparent 44%)",
-      }}
+      className="relative min-h-screen overflow-hidden bg-[#040d21] text-white flex flex-col justify-between p-4 sm:p-6 lg:p-8"
     >
-      {/* Top Bar — hide small Tatweer logo on desktop (lg+) to avoid duplication with 3D hero */}
-      <div className="max-w-[1440px] w-full mx-auto px-2 sm:px-6 flex items-center justify-between lg:justify-end gap-3">
-        <div className="lg:hidden">
-          <TatweerLogo />
+      {/* Full-Bleed Smart City & Blueprint Background Image */}
+      <div aria-hidden="true" className="pointer-events-none select-none absolute inset-0 z-0">
+        <Image
+          src="/images/tatweer-smart-city-bg.webp"
+          alt=""
+          fill
+          priority
+          unoptimized
+          className="object-cover object-center scale-[1.01]"
+        />
+        {/* Balanced Color-Matched Scrim: deep navy over left hero/blueprint, letting golden skyline shine through */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: isAr
+              ? "linear-gradient(270deg, rgba(4, 13, 33, 0.86) 0%, rgba(6, 20, 48, 0.62) 48%, rgba(4, 13, 33, 0.68) 100%)"
+              : "linear-gradient(90deg, rgba(4, 13, 33, 0.86) 0%, rgba(6, 20, 48, 0.62) 48%, rgba(4, 13, 33, 0.68) 100%)",
+          }}
+        />
+        {/* Vertical top/bottom vignette for crisp navbar & footer contrast */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#040d21]/80 via-transparent to-[#040d21]/85" />
+      </div>
+
+      {/* Top Navigation Bar */}
+      <div className="relative z-10 max-w-[1440px] w-full mx-auto px-2 sm:px-6 flex items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#06132b]/75 border border-white/20 backdrop-blur-md text-xs tracking-[0.16em] uppercase shadow-lg">
+          <span className="font-extrabold text-white">TATWEER</span>
+          <span className="h-3.5 w-px bg-[#E5B94B]/60" />
+          <span className="font-semibold text-amber-200/90">FAZAA</span>
         </div>
+
         <button
           type="button"
           onClick={onToggleLang}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold transition"
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#06132b]/75 hover:bg-[#0c2147]/90 border border-white/20 backdrop-blur-md text-xs font-semibold text-white shadow-lg transition"
         >
-          <Globe className="w-3.5 h-3.5" />
+          <Globe className="w-3.5 h-3.5 text-sky-300" />
           {isAr ? "English" : "العربية"}
         </button>
       </div>
 
       {/* Main Responsive Two-Zone Layout */}
-      <div className="max-w-[1440px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-6">
-        {/* Left Zone: Spinning 3D Tatweer hero video */}
-        <div className="lg:col-span-5 flex flex-col items-center justify-center">
+      <div className="relative z-10 max-w-[1440px] mx-auto w-full my-6 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center px-2 sm:px-6">
+        {/* Left Zone: Interactive 3D Tatweer Emblem + Brand Positioning */}
+        <div className="lg:col-span-5 flex flex-col items-center justify-center text-center">
           <TatweerLogo3DTilt />
+
+          <div className="mt-6 flex flex-col items-center">
+            <span className="inline-flex items-center px-4 py-1 rounded-full bg-[#06142e]/80 backdrop-blur-md border border-[#E5B94B]/55 text-[#f6d687] text-[11px] font-bold tracking-[0.16em] uppercase shadow-md">
+              {isAr ? "نظام فزعة الموحّد" : "FAZAA UNIFIED SYSTEM"}
+            </span>
+
+            <h2 className="mt-3.5 text-2xl sm:text-[28px] font-extrabold tracking-tight text-white leading-tight drop-shadow-[0_2px_16px_rgba(4,12,31,0.92)]">
+              {isAr
+                ? "الهندسة والذكاء الاصطناعي تصنع مدناً أذكى."
+                : "Engineering & AI Shape Smarter Cities."}
+            </h2>
+
+            <p className="mt-2.5 text-xs sm:text-sm text-slate-100/90 leading-relaxed max-w-md drop-shadow-[0_1px_10px_rgba(4,12,31,0.9)]">
+              {isAr
+                ? "نجمع بين التميز الهندسي والابتكار المدعوم بالذكاء الاصطناعي. ادخل إلى مساحة الاجتماع التفاعلية، وسجّل ملاحظاتك السياقية، وتابع القرارات والمسارات لحظياً."
+                : "Combining engineering excellence with AI-driven innovation. Access your collaborative meeting workspace, record contextual notes, and engage with real-time infrastructure insights."}
+            </p>
+
+            {/* Feature Capability Pills */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#06142e]/78 border border-sky-300/25 text-[11px] font-semibold text-slate-100 backdrop-blur-md shadow-md">
+                <Lock className="w-3.5 h-3.5 text-sky-400" />
+                {isAr ? "بوابة آمنة" : "Secure Portal"}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#06142e]/78 border border-sky-300/25 text-[11px] font-semibold text-slate-100 backdrop-blur-md shadow-md">
+                <RefreshCw className="w-3.5 h-3.5 text-sky-400" />
+                {isAr ? "مزامنة لحظية" : "Real-Time Sync"}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#06142e]/78 border border-[#E5B94B]/35 text-[11px] font-semibold text-amber-100 backdrop-blur-md shadow-md">
+                <Cpu className="w-3.5 h-3.5 text-[#E5B94B]" />
+                {isAr ? "ذكاء اصطناعي مؤسسي" : "Enterprise AI"}
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Right Zone: Two Existing Cards Side-by-Side */}
         <div className="lg:col-span-7 grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
           {/* Main Entry Card */}
-          <div className="md:col-span-7 bg-white text-slate-900 rounded-2xl shadow-2xl p-5 sm:p-6 flex flex-col justify-between">
+          <div className="md:col-span-7 bg-white/95 backdrop-blur-xl border border-white/70 text-slate-900 rounded-2xl shadow-[0_24px_65px_rgba(3,10,28,0.65)] p-5 sm:p-6 flex flex-col justify-between">
           <div>
             {inviteTitle && (
               <div className="mb-5 p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900">
@@ -312,7 +370,7 @@ export default function AuthGate({
                         type="button"
                         onClick={() => setShowPassword((s) => !s)}
                         className="absolute inset-y-0 end-2.5 flex items-center text-slate-400 hover:text-slate-700"
-                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-label={showPassword ? (isAr ? "إخفاء كلمة المرور" : "Hide password") : (isAr ? "إظهار كلمة المرور" : "Show password")}
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -354,11 +412,11 @@ export default function AuthGate({
           </div>
         </div>
 
-          {/* Right Info Panel explaining Visit Versioning */}
-          <div className="md:col-span-5 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+          {/* Right Info Panel explaining Visit Versioning — High-Contrast Frosted Midnight Glass */}
+          <div className="md:col-span-5 bg-[#061229]/82 backdrop-blur-xl border border-amber-200/20 rounded-2xl p-5 sm:p-6 flex flex-col justify-between shadow-[0_24px_65px_rgba(3,10,28,0.68)]">
           <div className="space-y-5">
             <div>
-              <span className="inline-block text-[10px] font-extrabold tracking-[0.18em] uppercase px-2.5 py-1 rounded-full bg-[#E5B94B]/20 border border-[#E5B94B]/40 text-[#E5B94B]">
+              <span className="inline-block text-[10px] font-extrabold tracking-[0.18em] uppercase px-2.5 py-1 rounded-full bg-[#E5B94B]/20 border border-[#E5B94B]/50 text-[#f6d687]">
                 {isAr ? "نظام الإصدارات التلقائي للملاحظات" : "VERSIONED PARTICIPANT FEEDBACK"}
               </span>
               <h2 className="text-lg sm:text-xl font-bold mt-3 text-white">
@@ -368,14 +426,14 @@ export default function AuthGate({
               </h2>
             </div>
 
-            <div className="space-y-3.5 text-xs sm:text-sm text-blue-100/85">
-              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
-                <CalendarClock className="w-5 h-5 text-[#009CE6] shrink-0 mt-0.5" />
+            <div className="space-y-3.5 text-xs sm:text-sm text-blue-50/90">
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-[#0a1b3a]/75 border border-sky-200/15">
+                <CalendarClock className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-white">
                     {isAr ? "توثيق تلقائي لليوم والساعة" : "Automatic Day & Time Stamp"}
                   </div>
-                  <p className="text-xs text-blue-100/75 mt-0.5">
+                  <p className="text-xs text-slate-200/85 mt-0.5">
                     {isAr
                       ? "بمجرد كتابة اسمك، يسجل النظام التاريخ والوقت الدقيق ويربطه بكل ملاحظة أو سؤال تضيفه."
                       : "Entering your name automatically captures the exact date and hour and attaches it to every note you post."}
@@ -383,13 +441,13 @@ export default function AuthGate({
                 </div>
               </div>
 
-              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
-                <History className="w-5 h-5 text-[#E5B94B] shrink-0 mt-0.5" />
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-[#0a1b3a]/75 border border-amber-200/15">
+                <History className="w-5 h-5 text-[#f0c563] shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-white">
                     {isAr ? "تعدد الإصدارات عند العودة (v1, v2, v3)" : "Multi-Version Return Visits (v1, v2, v3)"}
                   </div>
-                  <p className="text-xs text-blue-100/75 mt-0.5">
+                  <p className="text-xs text-slate-200/85 mt-0.5">
                     {isAr
                       ? "إذا دخلت مرة أخرى لاحقاً بنفس الاسم لإضافة تعليقات جديدة، ينشئ النظام إصداراً جديداً (v2, v3...) مع الاحتفاظ بجميع ملاحظاتك السابقة."
                       : "Returning later with the same name creates a new Visit Version (v2, v3...) while preserving all earlier notes and edit history."}
@@ -397,13 +455,13 @@ export default function AuthGate({
                 </div>
               </div>
 
-              <div className="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-[#0a1b3a]/75 border border-emerald-200/15">
                 <MessageSquarePlus className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-white">
                     {isAr ? "ملاحظات سياقية على كل عنصر" : "Contextual Notes Everywhere"}
                   </div>
-                  <p className="text-xs text-blue-100/75 mt-0.5">
+                  <p className="text-xs text-slate-200/85 mt-0.5">
                     {isAr
                       ? "أضف ملاحظاتك مباشرة على أي متطلب أو خطوة مسار عمل أو سؤال قرار بدون مقاطعة العرض."
                       : "Attach notes directly to any requirement, workflow step, or decision question without interrupting the presentation."}
@@ -413,15 +471,15 @@ export default function AuthGate({
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-white/10 text-[11px] text-blue-200/70">
+          <div className="mt-6 pt-4 border-t border-white/15 text-[11px] text-slate-200/80">
             Tatweer MEA · Fazaa Unified System — Interactive Meeting Workspace
           </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-[1440px] w-full mx-auto text-center text-[11px] text-blue-200/50">
-        © Tatweer AI &amp; Digital Transformation
+      <div className="relative z-10 max-w-[1440px] w-full mx-auto text-center text-[11px] text-slate-200/80 drop-shadow-[0_1px_6px_rgba(4,12,31,0.95)]">
+        © 2026 Tatweer AI &amp; Digital Transformation · Smart Infrastructure &amp; Digital Solutions
       </div>
     </div>
   );

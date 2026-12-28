@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ExternalLink, GitBranch } from "lucide-react";
 import type { Lang, ResolvedAgendaTopic } from "@/types/meeting";
 import { pickText, UI_TEXT } from "@/lib/i18n";
-import AnimatedWorkflow from "@/components/AnimatedWorkflow";
 import BeforeAfterPanel from "@/components/BeforeAfterPanel";
+import SyncedFlowScreenView from "@/components/SyncedFlowScreenView";
+import ScreenGallery from "@/components/ScreenGallery";
 import type { NoteTargetContext } from "@/components/NoteTrigger";
 
 interface ProcessLabSectionProps {
@@ -32,14 +33,19 @@ export default function ProcessLabSection({
     () =>
       agenda.flatMap((tp) =>
         tp.requirements
-          .filter((r) => (r.showWorkflow && r.workflow.length > 0) || (r.showBeforeAfter && r.beforeAfter.length > 0))
+          .filter((r) => (r.showWorkflow && r.workflow.length > 0) || (r.showBeforeAfter && r.beforeAfter.length > 0) || (r.screenshots && r.screenshots.length > 0))
           .map((req) => ({ topic: tp, req }))
       ),
     [agenda]
   );
 
   const [selectedReqId, setSelectedReqId] = useState<string>(items[0]?.req.id || "");
+  const [activeWorkflowStep, setActiveWorkflowStep] = useState(0);
   const activeItem = items.find((i) => i.req.id === selectedReqId) || items[0];
+
+  useEffect(() => {
+    setActiveWorkflowStep(0);
+  }, [activeItem?.req.id]);
 
   if (!activeItem) {
     return (
@@ -105,22 +111,35 @@ export default function ProcessLabSection({
           </button>
         </div>
 
-        {activeItem.req.showWorkflow && activeItem.req.workflow.length > 0 && (
-          <AnimatedWorkflow
-            title={activeItem.req.workflowTitle}
+        {activeItem.req.showWorkflow && activeItem.req.workflow.length > 0 ? (
+          <SyncedFlowScreenView
+            workflowTitle={activeItem.req.workflowTitle}
             steps={activeItem.req.workflow}
+            screenshots={activeItem.req.screenshots || []}
+            lang={lang}
+            activeWorkflowStep={activeWorkflowStep}
+            onWorkflowStepChange={setActiveWorkflowStep}
+            highlightedElementId={highlightedElementId}
+            noteCounts={noteCounts}
+            onOpenNote={onOpenNote}
+            meetingContext={{
+              moduleId: activeItem.req.moduleId || activeItem.topic.moduleId,
+              topicId: activeItem.topic.topicId,
+              requirementId: activeItem.req.id,
+              contextTrail: trailPrefix,
+              contentVersion: activeItem.req.version,
+            }}
+          />
+        ) : null}
+
+        {!(activeItem.req.showWorkflow && activeItem.req.workflow.length > 0) && activeItem.req.screenshots && activeItem.req.screenshots.length > 0 && (
+          <ScreenGallery
+            screenshots={activeItem.req.screenshots}
             lang={lang}
             highlightedElementId={highlightedElementId}
             noteCounts={noteCounts}
             onOpenNote={onOpenNote}
-            contextMeta={{
-              moduleId: activeItem.req.moduleId || activeItem.topic.moduleId,
-              topicId: activeItem.topic.topicId,
-              requirementId: activeItem.req.id,
-              trailPrefix,
-              diagramId: `${activeItem.req.id}-diagram`,
-              contentVersion: activeItem.req.version,
-            }}
+            meetingContext={{ moduleId: activeItem.req.moduleId || activeItem.topic.moduleId, topicId: activeItem.topic.topicId, requirementId: activeItem.req.id, contextTrail: trailPrefix, contentVersion: activeItem.req.version }}
           />
         )}
 

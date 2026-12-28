@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRoles } from "@/lib/apiGuards";
 import { deleteMasterTopic, logActivity, upsertMasterTopic } from "@/lib/v2Store";
 import type { MasterTopic } from "@/types/meeting";
+import { asTrimmedString, isLocalizedText, isOneOf } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -10,12 +11,19 @@ export async function POST(request: Request) {
   if (guard.error) return guard.error;
   try {
     const body = (await request.json()) as Partial<MasterTopic>;
-    if (!body.title?.en?.trim() || !body.moduleId) {
+    const moduleId = asTrimmedString(body.moduleId, 200);
+    if (!isLocalizedText(body.title, 500) || !body.title.en.trim() || !moduleId) {
       return NextResponse.json({ error: "Topic title and moduleId are required" }, { status: 400 });
+    }
+    if (body.subtitle !== undefined && !isLocalizedText(body.subtitle, 1000)) {
+      return NextResponse.json({ error: "Invalid topic subtitle" }, { status: 400 });
+    }
+    if (body.accent !== undefined && !isOneOf(body.accent, ["blue", "cyan", "gold", "emerald", "indigo", "amber"] as const)) {
+      return NextResponse.json({ error: "Invalid topic accent" }, { status: 400 });
     }
     const topic: MasterTopic = {
       id: body.id || `topic-${Date.now()}`,
-      moduleId: body.moduleId,
+      moduleId,
       title: body.title,
       subtitle: body.subtitle || { en: "", ar: "" },
       moduleTag: body.moduleTag || "General",

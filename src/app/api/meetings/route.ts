@@ -7,6 +7,13 @@ import {
   resetDefaultSeedV2,
 } from "@/lib/v2Store";
 import type { MeetingAgendaItem, MeetingRecord } from "@/types/meeting";
+import {
+  isLocalizedText,
+  isValidDateString,
+  isValidIsoDateTime,
+  isOneOf,
+  VALID_MEETING_STATUSES,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -42,8 +49,35 @@ export async function POST(request: Request) {
     }
 
     const input = body.meeting || (body as unknown as Partial<MeetingRecord>);
-    if (!input.title?.en?.trim() && !input.title?.ar?.trim()) {
+    if (!isLocalizedText(input.title, 500) || !input.title.en.trim() && !input.title.ar.trim()) {
       return NextResponse.json({ error: "Meeting title is required" }, { status: 400 });
+    }
+    if (input.meetingDate !== undefined && !isValidDateString(input.meetingDate)) {
+      return NextResponse.json({ error: "meetingDate must use YYYY-MM-DD" }, { status: 400 });
+    }
+    if (input.status !== undefined && !isOneOf(input.status, VALID_MEETING_STATUSES)) {
+      return NextResponse.json({ error: "Invalid meeting status" }, { status: 400 });
+    }
+    if (input.scheduledStartAt !== undefined && !isValidIsoDateTime(input.scheduledStartAt)) {
+      return NextResponse.json({ error: "Invalid scheduled start time" }, { status: 400 });
+    }
+    if (input.scheduledEndAt !== undefined && !isValidIsoDateTime(input.scheduledEndAt)) {
+      return NextResponse.json({ error: "Invalid scheduled end time" }, { status: 400 });
+    }
+    if (
+      input.scheduledStartAt &&
+      input.scheduledEndAt &&
+      Date.parse(input.scheduledEndAt) <= Date.parse(input.scheduledStartAt)
+    ) {
+      return NextResponse.json(
+        { error: "Scheduled end time must be after the start time" },
+        { status: 400 }
+      );
+    }
+    for (const field of ["subtitle", "objective", "description", "eyebrow", "clientName", "overviewSummary"] as const) {
+      if (input[field] !== undefined && !isLocalizedText(input[field], 10000)) {
+        return NextResponse.json({ error: `Invalid ${field}` }, { status: 400 });
+      }
     }
 
     const created = await createMeetingRecord(input, guard.user);

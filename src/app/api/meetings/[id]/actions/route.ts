@@ -7,6 +7,7 @@ import {
   upsertActionItem,
 } from "@/lib/v2Store";
 import type { NextAction } from "@/types/meeting";
+import { asTrimmedString, isOneOf, isValidDateString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -30,8 +31,26 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const body = (await request.json()) as Partial<NextAction>;
-    if (!body.title?.en?.trim() && !body.title?.ar?.trim()) {
+    if (
+      !body.title ||
+      typeof body.title.en !== "string" ||
+      typeof body.title.ar !== "string" ||
+      (!body.title.en.trim() && !body.title.ar.trim()) ||
+      body.title.en.length > 500 ||
+      body.title.ar.length > 500
+    ) {
       return NextResponse.json({ error: "Action item title is required" }, { status: 400 });
+    }
+    if (body.description !== undefined &&
+      (typeof body.description.en !== "string" || typeof body.description.ar !== "string" ||
+        body.description.en.length > 5000 || body.description.ar.length > 5000)) {
+      return NextResponse.json({ error: "Invalid action description" }, { status: 400 });
+    }
+    if (body.owner !== undefined && !asTrimmedString(body.owner, 200)) {
+      return NextResponse.json({ error: "Invalid action owner" }, { status: 400 });
+    }
+    if (body.dueDate !== undefined && !isValidDateString(body.dueDate)) {
+      return NextResponse.json({ error: "dueDate must use YYYY-MM-DD" }, { status: 400 });
     }
 
     const now = new Date().toISOString();
@@ -46,11 +65,11 @@ export async function POST(request: Request, context: RouteContext) {
       owner: body.owner?.trim() || guard.user.fullName,
       dueDate: body.dueDate || now.slice(0, 10),
       priority:
-        body.priority === "high" || body.priority === "medium" || body.priority === "low"
+        isOneOf(body.priority, ["high", "medium", "low"] as const)
           ? body.priority
           : "medium",
       status:
-        body.status === "open" || body.status === "in_progress" || body.status === "done"
+        isOneOf(body.status, ["open", "in_progress", "done"] as const)
           ? body.status
           : "open",
       relatedReqId: body.relatedReqId,

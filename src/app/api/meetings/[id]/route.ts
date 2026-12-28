@@ -6,22 +6,20 @@ import {
   resolveMeetingWorkspace,
   updateMeetingRecord,
 } from "@/lib/v2Store";
-import type { MeetingRecord, MeetingStatus } from "@/types/meeting";
+import type { MeetingRecord } from "@/types/meeting";
+import {
+  isLocalizedText,
+  isOneOf,
+  isValidDateString,
+  isValidIsoDateTime,
+  VALID_MEETING_STATUSES,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
-
-const VALID_STATUSES: MeetingStatus[] = [
-  "draft",
-  "scheduled",
-  "in_progress",
-  "paused",
-  "completed",
-  "archived",
-];
 
 const MUTABLE_FIELDS = [
   "title",
@@ -38,6 +36,8 @@ const MUTABLE_FIELDS = [
   "coverageStats",
   "configLists",
   "nextMeetingRecommendations",
+  "scheduledStartAt",
+  "scheduledEndAt",
 ] as const satisfies readonly (keyof MeetingRecord)[];
 
 export async function GET(_request: Request, context: RouteContext) {
@@ -81,8 +81,32 @@ export async function PATCH(request: Request, context: RouteContext) {
         (field) => [field, raw[field]]
       )
     ) as Partial<MeetingRecord>;
-    if (patch.status && !VALID_STATUSES.includes(patch.status)) {
+    if (patch.status && !isOneOf(patch.status, VALID_MEETING_STATUSES)) {
       return NextResponse.json({ error: "Invalid meeting status" }, { status: 400 });
+    }
+    if (patch.meetingDate !== undefined && !isValidDateString(patch.meetingDate)) {
+      return NextResponse.json({ error: "meetingDate must use YYYY-MM-DD" }, { status: 400 });
+    }
+    if (patch.scheduledStartAt !== undefined && !isValidIsoDateTime(patch.scheduledStartAt)) {
+      return NextResponse.json({ error: "Invalid scheduled start time" }, { status: 400 });
+    }
+    if (patch.scheduledEndAt !== undefined && !isValidIsoDateTime(patch.scheduledEndAt)) {
+      return NextResponse.json({ error: "Invalid scheduled end time" }, { status: 400 });
+    }
+    if (
+      patch.scheduledStartAt &&
+      patch.scheduledEndAt &&
+      Date.parse(patch.scheduledEndAt) <= Date.parse(patch.scheduledStartAt)
+    ) {
+      return NextResponse.json(
+        { error: "Scheduled end time must be after the start time" },
+        { status: 400 }
+      );
+    }
+    for (const field of ["title", "subtitle", "objective", "description", "eyebrow", "clientName", "overviewSummary"] as const) {
+      if (patch[field] !== undefined && !isLocalizedText(patch[field], 10000)) {
+        return NextResponse.json({ error: `Invalid ${field}` }, { status: 400 });
+      }
     }
     const updated = await updateMeetingRecord(id, patch, guard.user);
     if (!updated) {

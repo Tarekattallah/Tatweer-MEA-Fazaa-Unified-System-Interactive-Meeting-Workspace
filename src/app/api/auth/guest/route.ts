@@ -13,6 +13,7 @@ import {
   upsertUser,
 } from "@/lib/v2Store";
 import type { User, VisitSession } from "@/types/meeting";
+import { checkRateLimit, getRequestIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,17 @@ export async function POST(request: Request) {
     };
 
     const fullName = (body.fullName || "").trim().replace(/\s+/g, " ");
-    if (fullName.length < 2) {
+    const limit = await checkRateLimit(`guest:${getRequestIp(request)}`, {
+      limit: 12,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
+    if (fullName.length < 2 || fullName.length > 120) {
       return NextResponse.json(
         { error: "Please enter your name (at least 2 characters)" },
         { status: 400 }
@@ -42,16 +53,24 @@ export async function POST(request: Request) {
     }
 
     const inviteToken = body.inviteToken?.trim();
+    if (inviteToken && inviteToken.length > 200) {
+      return NextResponse.json({ error: "Invalid invitation token" }, { status: 400 });
+    }
+    if (
+      !inviteToken &&
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_NAME_ONLY_GUEST !== "true"
+    ) {
+      return NextResponse.json(
+        { error: "A meeting invitation link is required to join." },
+        { status: 400 }
+      );
+    }
     const invitedMeeting = inviteToken ? await getMeetingByInviteToken(inviteToken) : null;
     if (inviteToken && !invitedMeeting) {
       return NextResponse.json({ error: "Invalid or expired invitation link" }, { status: 404 });
     }
-    if (!inviteToken) {
-      const activeMeetings = await listActiveMeetingsForGuestJoin();
-      if (!activeMeetings[0]) {
-        return NextResponse.json({ error: "There is no active meeting to join" }, { status: 409 });
-      }
-    }
+    const activeMeeting = inviteToken ? undefined : (await listActiveMeetingsForGuestJoin())[0];
 
     const now = new Date().toISOString();
     const existing = await findParticipantByName(fullName);
@@ -96,18 +115,15 @@ export async function POST(request: Request) {
       savedUser = await upsertUser(newUser);
     }
 
-    // Grant access to the invited meeting (if token provided) or active live meeting(s)
+    // Grant access to the invited meeting (if token provided) or the one currently live meeting.
+    // If there is no live meeting, the participant session is still valid but the workspace stays empty.
     let joinedMeetingId: string | undefined;
     if (invitedMeeting) {
       await addOrUpdateParticipant(invitedMeeting.id, savedUser.id, "participant", "online");
       joinedMeetingId = invitedMeeting.id;
-    } else {
-      const activeMeetings = await listActiveMeetingsForGuestJoin();
-      const activeMeeting = activeMeetings[0];
-      if (activeMeeting) {
-        await addOrUpdateParticipant(activeMeeting.id, savedUser.id, "participant", "online");
-        joinedMeetingId = activeMeeting.id;
-      }
+    } else if (activeMeeting) {
+      await addOrUpdateParticipant(activeMeeting.id, savedUser.id, "participant", "online");
+      joinedMeetingId = activeMeeting.id;
     }
 
     await setSessionCookie(savedUser, visit);

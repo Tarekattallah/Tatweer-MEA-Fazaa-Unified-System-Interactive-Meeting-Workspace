@@ -2,27 +2,13 @@ import { NextResponse } from "next/server";
 import { requireMeetingAccess } from "@/lib/apiGuards";
 import { deleteContextualNote, getMeetingRecord, updateContextualNote } from "@/lib/v2Store";
 import type { NoteCategory, NoteVisibility } from "@/types/meeting";
+import { isOneOf, VALID_NOTE_CATEGORIES, VALID_NOTE_VISIBILITIES } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 interface RouteContext {
   params: Promise<{ id: string; noteId: string }>;
 }
-
-const VALID_CATEGORIES: NoteCategory[] = [
-  "general",
-  "question",
-  "feedback",
-  "change_request",
-  "concern",
-  "action_item",
-];
-
-const VALID_VISIBILITIES: NoteVisibility[] = [
-  "personal",
-  "host_shared",
-  "all_participants",
-];
 
 export async function PATCH(request: Request, context: RouteContext) {
   const { id, noteId } = await context.params;
@@ -52,10 +38,10 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (body.content !== undefined && body.content.trim().length > 10000) {
       return NextResponse.json({ error: "Note content is too long" }, { status: 400 });
     }
-    if (body.category !== undefined && !VALID_CATEGORIES.includes(body.category)) {
+    if (body.category !== undefined && !isOneOf(body.category, VALID_NOTE_CATEGORIES)) {
       return NextResponse.json({ error: "Invalid note category" }, { status: 400 });
     }
-    if (body.visibility !== undefined && !VALID_VISIBILITIES.includes(body.visibility)) {
+    if (body.visibility !== undefined && !isOneOf(body.visibility, VALID_NOTE_VISIBILITIES)) {
       return NextResponse.json({ error: "Invalid note visibility" }, { status: 400 });
     }
 

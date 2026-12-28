@@ -9,6 +9,8 @@ import {
 } from "@/lib/auth";
 import { findUserByEmail, upsertUser } from "@/lib/v2Store";
 import type { User } from "@/types/meeting";
+import { checkRateLimit, getRequestIp } from "@/lib/rateLimit";
+import { isValidEmail } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +20,18 @@ export async function POST(request: Request) {
     const email = (body.email || "").trim().toLowerCase();
     const password = body.password || "";
 
-    if (!email || !password) {
+    const limit = await checkRateLimit(`login:${getRequestIp(request)}:${email}`, {
+      limit: 8,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
+
+    if (!isValidEmail(email) || !password || password.length > 200) {
       return NextResponse.json(
         { error: "Email and password are required" },
         { status: 400 }

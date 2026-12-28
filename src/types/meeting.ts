@@ -80,6 +80,7 @@ export type WorkspaceSection =
   | "agenda"
   | "requirements"
   | "workflows"
+  | "flows"
   | "notes"
   | "decisions"
   | "summary"
@@ -100,6 +101,12 @@ export interface WorkflowStep {
   parallelGroup?: string;
   /** Optional decision branch note (e.g. "If Returned → Revision", "If Value > 100K → L5") */
   branchLabel?: LocalizedText;
+  /** Optional synchronized visual target in the annotated screen gallery. */
+  linkedScreenId?: string;
+  /** Optional synchronized callout target inside linkedScreenId. */
+  linkedCalloutId?: string;
+  /** Presenter-facing note shown beside the linked screen. */
+  screenNote?: LocalizedText;
 }
 
 export interface BeforeAfterItem {
@@ -427,6 +434,12 @@ export interface MeetingRecord {
   meetingDate: string;
   facilitator: string;
   status: MeetingStatus;
+  /** Published meetings are eligible to appear to participants during their live window. */
+  isPublished?: boolean;
+  /** ISO timestamps used to decide when a scheduled meeting is visible to participants. */
+  scheduledStartAt?: string;
+  scheduledEndAt?: string;
+  publishedAt?: string;
   inviteToken: string;
   hostUserId: string;
   overviewSummary: LocalizedText;
@@ -522,6 +535,18 @@ export interface Requirement {
   showWorkflow: boolean;
   workflowTitle?: LocalizedText;
   workflow: WorkflowStep[];
+  personaId?: string;
+  personaName?: LocalizedText;
+  portal?: string;
+  epicTitle?: string;
+  featureTitle?: string;
+  inScope?: string[];
+  outScope?: string[];
+  validations?: string[];
+  testCases?: StoryTestCase[];
+  screenshots?: ScreenAttachment[];
+  liveUrl?: string;
+  storyOrigin?: "master" | "excel_updated" | "live_discovery";
   decision: DecisionStatus;
   targetPhase: string;
   decisionOwner: string;

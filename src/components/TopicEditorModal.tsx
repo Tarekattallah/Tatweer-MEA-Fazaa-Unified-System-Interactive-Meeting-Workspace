@@ -68,13 +68,13 @@ export function TopicEditorModal({
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Title (EN)</label>
+              <label className="block font-bold text-slate-600 mb-1">{lang === "ar" ? "العنوان (EN)" : "Title (EN)"}</label>
               <input
                 type="text"
                 value={titleEn}
                 onChange={(e) => setTitleEn(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
-                placeholder="Topic title in English"
+                placeholder={lang === "ar" ? "عنوان المحور بالإنجليزية" : "Topic title in English"}
               />
             </div>
             <div>
@@ -92,7 +92,7 @@ export function TopicEditorModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Subtitle (EN)</label>
+              <label className="block font-bold text-slate-600 mb-1">{lang === "ar" ? "العنوان الفرعي (EN)" : "Subtitle (EN)"}</label>
               <input
                 type="text"
                 value={subEn}
@@ -114,7 +114,7 @@ export function TopicEditorModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Module Tag</label>
+              <label className="block font-bold text-slate-600 mb-1">{lang === "ar" ? "وسم الوحدة" : "Module Tag"}</label>
               <input
                 type="text"
                 value={moduleTag}
@@ -123,7 +123,7 @@ export function TopicEditorModal({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Icon</label>
+              <label className="block font-bold text-slate-600 mb-1">{lang === "ar" ? "الأيقونة" : "Icon"}</label>
               <select
                 value={icon}
                 onChange={(e) => setIcon(e.target.value)}
@@ -137,18 +137,18 @@ export function TopicEditorModal({
               </select>
             </div>
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Accent</label>
+              <label className="block font-bold text-slate-600 mb-1">{lang === "ar" ? "اللون" : "Accent"}</label>
               <select
                 value={accent}
                 onChange={(e) => setAccent(e.target.value as Topic["accent"])}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white"
               >
-                <option value="blue">Blue</option>
-                <option value="cyan">Cyan</option>
-                <option value="emerald">Emerald</option>
-                <option value="gold">Gold</option>
-                <option value="indigo">Indigo</option>
-                <option value="amber">Amber</option>
+                <option value="blue">{lang === "ar" ? "أزرق" : "Blue"}</option>
+                <option value="cyan">{lang === "ar" ? "سماوي" : "Cyan"}</option>
+                <option value="emerald">{lang === "ar" ? "زمردي" : "Emerald"}</option>
+                <option value="gold">{lang === "ar" ? "ذهبي" : "Gold"}</option>
+                <option value="indigo">{lang === "ar" ? "نيلي" : "Indigo"}</option>
+                <option value="amber">{lang === "ar" ? "كهرماني" : "Amber"}</option>
               </select>
             </div>
           </div>

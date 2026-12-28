@@ -9,7 +9,7 @@ interface TatweerLogo3DTiltProps {
   className?: string;
 }
 
-const MAX_TILT_DEG = 12;
+const MAX_TILT_DEG = 10;
 
 export default function TatweerLogo3DTilt({
   src = "/images/tatweer-logo-3d.png",
@@ -24,10 +24,10 @@ export default function TatweerLogo3DTilt({
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width; // 0..1
-    const relY = (e.clientY - rect.top) / rect.height; // 0..1
-    const normX = (relX - 0.5) * 2; // -1..1
-    const normY = (relY - 0.5) * 2; // -1..1
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+    const normX = (relX - 0.5) * 2;
+    const normY = (relY - 0.5) * 2;
 
     setTilt({
       rotateX: Number((-normY * MAX_TILT_DEG).toFixed(2)),
@@ -55,11 +55,21 @@ export default function TatweerLogo3DTilt({
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         style={{ perspective: "1000px" }}
-        className="w-full max-w-[260px] sm:max-w-[320px] lg:max-w-[420px] aspect-square flex items-center justify-center cursor-default"
+        className="relative w-full max-w-[280px] sm:max-w-[340px] lg:max-w-[380px] aspect-square flex items-center justify-center"
       >
-        {/* Continuous Gentle Floating Wrapper */}
+        {/* Soft Deep-Navy & Sky Ambient Halo so the 3D Emblem Blends Seamlessly Over Detailed Backgrounds */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 rounded-full bg-[#040d21]/65 blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-10 rounded-full bg-sky-500/15 blur-3xl"
+        />
+
+        {/* Gentle Continuous Floating Wrapper */}
         <div className="animate-tatweer-float w-full h-full flex items-center justify-center">
-          {/* 3D Mouse-Tilt Card */}
+          {/* 3D Tilt Layer with Smooth Radial Feather Mask (Zero Rectangular Box) */}
           <div
             className="relative w-full h-full flex items-center justify-center"
             style={{
@@ -68,9 +78,9 @@ export default function TatweerLogo3DTilt({
               transition: glare.active
                 ? "transform 120ms ease-out"
                 : "transform 550ms cubic-bezier(0.22, 1, 0.36, 1)",
-              maskImage: "radial-gradient(circle, black 55%, transparent 82%)",
+              maskImage: "radial-gradient(circle, black 44%, transparent 74%)",
               WebkitMaskImage:
-                "radial-gradient(circle, black 55%, transparent 82%)",
+                "radial-gradient(circle, black 44%, transparent 74%)",
             }}
           >
             <Image
@@ -81,16 +91,16 @@ export default function TatweerLogo3DTilt({
               priority
               unoptimized
               draggable={false}
-              className="w-full h-full object-contain pointer-events-none select-none"
+              className="w-full max-w-[380px] aspect-square object-contain pointer-events-none select-none scale-[1.06]"
             />
 
-            {/* Subtle Studio Light Glare / Sheen Following Cursor */}
+            {/* Subtle Studio Light Glare Following Cursor */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 transition-opacity duration-300"
               style={{
                 opacity: glare.active ? 1 : 0,
-                background: `radial-gradient(circle at ${glare.x}% ${glare.y}%, rgba(186, 230, 253, 0.22) 0%, rgba(255, 255, 255, 0.09) 28%, transparent 62%)`,
+                background: `radial-gradient(circle at ${glare.x}% ${glare.y}%, rgba(186, 230, 253, 0.22) 0%, rgba(255, 255, 255, 0.08) 26%, transparent 60%)`,
                 mixBlendMode: "screen",
               }}
             />
@@ -99,7 +109,7 @@ export default function TatweerLogo3DTilt({
       </div>
 
       {subtitle && (
-        <p className="mt-2 tracking-[0.22em] text-xs text-slate-300/80 uppercase font-medium">
+        <p className="-mt-4 sm:-mt-5 tracking-[0.26em] text-[11px] sm:text-xs text-slate-200/90 uppercase font-semibold drop-shadow-[0_2px_10px_rgba(4,12,31,0.9)]">
           {subtitle}
         </p>
       )}
