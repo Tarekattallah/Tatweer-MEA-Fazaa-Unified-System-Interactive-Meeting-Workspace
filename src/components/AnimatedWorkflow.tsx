@@ -388,7 +388,9 @@ export default function AnimatedWorkflow({
                           <div className="mt-3 overflow-hidden rounded-xl border border-blue-200 bg-blue-50/50">
                             <div className="flex items-center justify-between gap-2 border-b border-blue-100 bg-white/80 px-2.5 py-2">
                               <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#1B6CD6]">
-                                {isAr ? "الشاشة المرتبطة بهذه الخطوة" : "Screen for this step"}
+                                {evidence.screen.kind === "input"
+                                  ? (isAr ? "ملف الإدخال المرتبط بهذه الخطوة" : "Input file for this step")
+                                  : (isAr ? "الشاشة المرتبطة بهذه الخطوة" : "Screen for this step")}
                               </span>
                               <span className="max-w-[65%] truncate text-[10px] font-semibold text-slate-500">
                                 {evidence.screen.portal}
@@ -427,18 +429,6 @@ export default function AnimatedWorkflow({
                                 />
                               </div>
                             )}
-                          </div>
-                        )}
-                        {isCurrent && !evidence && (
-                          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-950">
-                            <div className="font-extrabold">
-                              {isAr ? "لا توجد لقطة شاشة مطابقة لهذه الخطوة" : "No exact screenshot is attached to this step"}
-                            </div>
-                            <div className="mt-0.5">
-                              {isAr
-                                ? "يجب التقاط شاشة هذه الخطوة قبل العرض؛ لن يتم استخدام لقطة من خطوة أخرى."
-                                : "Capture this step before presenting it. A screenshot from another step is never substituted."}
-                            </div>
                           </div>
                         )}
                       </div>

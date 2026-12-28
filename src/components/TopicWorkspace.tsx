@@ -498,9 +498,9 @@ export default function TopicWorkspace({
               {t.affectedModules}
             </div>
             <div className="flex flex-wrap gap-1 mt-1">
-              {(req.affectedModules || []).slice(0, 3).map((mod) => (
+              {(req.affectedModules || []).slice(0, 3).map((mod, modIndex) => (
                 <span
-                  key={mod}
+                  key={`${req.id}-affected-module-${mod}-${modIndex}`}
                   className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700"
                 >
                   {mod}
@@ -514,19 +514,19 @@ export default function TopicWorkspace({
               {t.relatedStories} & {t.businessRules}
             </div>
             <div className="flex flex-wrap gap-1 mt-1">
-              {(req.relatedUserStoryIds || []).map((us) => (
+              {(req.relatedUserStoryIds || []).map((us, usIndex) => (
                 <span
-                  key={us}
+                  key={`${req.id}-related-story-${us}-${usIndex}`}
                   className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0F3E8C] font-mono text-[10px] font-bold"
                 >
                   {us}
                 </span>
               ))}
-              {(req.relatedBusinessRules || []).map((br) => {
-                const brElId = `${req.id}-br-${br}`;
+              {(req.relatedBusinessRules || []).map((br, brIndex) => {
+                const brElId = `${req.id}-br-${br}-${brIndex}`;
                 return (
                   <span
-                    key={br}
+                    key={brElId}
                     id={`el-${brElId}`}
                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-mono text-[10px] font-bold"
                   >

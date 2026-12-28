@@ -7,6 +7,7 @@ import type {
   StoryTestCase,
   WorkflowStep,
 } from "@/types/meeting";
+import type { PresentationWorkflowStep } from "@/types/meeting";
 
 export interface CatalogPersona {
   id: string;
@@ -28,16 +29,24 @@ export interface CatalogRule {
 export interface CatalogStory {
   storyId: string;
   title: string;
+  titleAr?: string;
   epic: string;
   feature: string;
   featureFlow: string;
+  packageKey?: string;
+  packageTitleEn?: string;
+  packageTitleAr?: string;
+  packageSubtitleEn?: string;
+  packageSubtitleAr?: string;
   moduleTag: string;
   personaId: string;
   personaNameEn: string;
   personaNameAr: string;
   portal: string;
   description: string;
+  descriptionAr?: string;
   businessContext: string;
+  businessContextAr?: string;
   inScope: string[];
   outScope: string[];
   businessRules: string[];
@@ -49,6 +58,10 @@ export interface CatalogStory {
   testCases: StoryTestCase[];
   origin: "excel_updated" | "live_discovery";
   liveUrl?: string;
+  sourceLabel?: string;
+  sourceRefs?: string[];
+  presentationSteps?: PresentationWorkflowStep[];
+  presentationScreenshots?: MasterRequirement["screenshots"];
 }
 
 export interface FazaaStoriesCatalog {
@@ -110,6 +123,8 @@ function inferStepActorAndSystem(stepText: string, fallbackActor: string, fallba
 
 /** Auto-parse featureFlow ("Step A > Step B > Step C") or acceptance criteria into an interactive AnimatedWorkflow */
 export function buildWorkflowFromStory(story: CatalogStory): WorkflowStep[] {
+  if (story.presentationSteps?.length) return story.presentationSteps;
+
   const flowSource = (story.featureFlow || "").trim();
   const segments = flowSource
     .split(/\s*(?:>|→|->)\s*/)
@@ -193,6 +208,7 @@ function linkWorkflowToScreens(workflow: WorkflowStep[], screenshots: MasterRequ
     (screen.callouts || []).map((callout) => ({ screen, callout }))
   );
   return workflow.map((step) => {
+    if (step.linkedScreenId) return step;
     const haystack = `${step.title.en} ${step.description.en} ${step.actor} ${step.system}`.toLowerCase();
     const match = allCallouts
       .map((candidate) => {
@@ -228,7 +244,7 @@ export function convertCatalogStoryToRequirement(
   const now = new Date().toISOString();
   const isLive = story.origin === "live_discovery";
   const screenshots = options.includeScreenshots
-    ? matchScreenshotsForStory(story)
+    ? story.presentationScreenshots || matchScreenshotsForStory(story)
     : [];
   const workflow = linkWorkflowToScreens(buildWorkflowFromStory(story), screenshots);
 
@@ -259,18 +275,18 @@ export function convertCatalogStoryToRequirement(
     version: 1,
     title: {
       en: story.title,
-      ar: story.title,
+      ar: story.titleAr || story.title,
     },
     requestedBy: {
       en: "Not Specified",
       ar: "غير محدد",
     },
-    source: isLive
+    source: story.sourceLabel || (isLive
       ? "Live Portal Inspection (27 Dec 2026)"
-      : "Updated Fazaa User Stories Workbook",
-    sources: isLive
+      : "Updated Fazaa User Stories Workbook"),
+    sources: story.sourceRefs || (isLive
       ? ["Live Portal Inspection (PP/FU/WS/Cars)", story.related || story.portal]
-      : ["Fazaa_all_user_Stories_and_test_cases.xlsx", story.epic].filter(Boolean),
+      : ["Fazaa_all_user_Stories_and_test_cases.xlsx", story.epic].filter(Boolean)),
     sourceRef: `${story.storyId} · ${story.feature || story.moduleTag}`,
     relatedUserStoryIds: [story.storyId],
     relatedBusinessRules:
@@ -288,12 +304,12 @@ export function convertCatalogStoryToRequirement(
         story.businessContext ||
         `Persona: ${story.personaNameEn} (${story.portal}). Part of ${story.epic}.`,
       ar:
-        story.businessContext ||
+        story.businessContextAr || story.businessContext ||
         `الدور: ${story.personaNameAr} (${story.portal}) — ضمن ${story.epic}.`,
     },
     requestedState: {
       en: `${story.description}${scopeSummaryEn ? `\n\n${scopeSummaryEn}` : ""}${outScopeSummaryEn}`,
-      ar: `${story.description}${scopeSummaryEn ? `\n\n${scopeSummaryEn}` : ""}${outScopeSummaryEn}`,
+      ar: `${story.descriptionAr || story.description}${scopeSummaryEn ? `\n\n${scopeSummaryEn}` : ""}${outScopeSummaryEn}`,
     },
     proposedImplementation: {
       en:
@@ -350,7 +366,7 @@ export function convertCatalogStoryToRequirement(
 export function buildGeneratedAgendaItems(params: {
   meetingId: string;
   stories: CatalogStory[];
-  groupBy: "persona" | "feature" | "module";
+  groupBy: "persona" | "feature" | "module" | "package";
   includeScreenshots: boolean;
   includeTestCases: boolean;
 }): MeetingAgendaItem[] {
@@ -385,6 +401,13 @@ export function buildGeneratedAgendaItems(params: {
       subtitleEn = `${st.portal} · End-to-End Persona Flows`;
       subtitleAr = `${st.portal} · مسارات وقصص المستخدم الكاملة`;
       moduleTag = st.portal.split("·")[0]?.trim() || st.moduleTag;
+    } else if (groupBy === "package") {
+      key = st.packageKey || st.moduleTag;
+      titleEn = st.packageTitleEn || st.epic || `${st.moduleTag} Package`;
+      titleAr = st.packageTitleAr || st.packageTitleEn || st.epic || `حزمة ${st.moduleTag}`;
+      subtitleEn = st.packageSubtitleEn || `${st.portal} · Presentation package`;
+      subtitleAr = st.packageSubtitleAr || `${st.portal} · حزمة العرض`;
+      moduleTag = st.moduleTag;
     } else if (groupBy === "module") {
       key = st.moduleTag;
       titleEn = `${st.moduleTag} — ${st.epic || "Module Scope"}`;

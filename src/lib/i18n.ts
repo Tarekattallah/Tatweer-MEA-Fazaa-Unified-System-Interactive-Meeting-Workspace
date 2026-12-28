@@ -379,7 +379,7 @@ export const UI_TEXT = {
     serverUnavailable: "The workspace server is not reachable. Check that the Next.js server is running, then retry.",
     smartGenerator: "Smart Story Meeting Generator",
     preparingAudit: "Preparing audit...",
-    prepareAudit: "Prepare Full FU Audit Today",
+    prepareAudit: "Update Today’s Full FU Audit Meeting",
   },
   ar: {
     brandSubtitle: "نظام فزعة الموحّد",
@@ -545,6 +545,6 @@ export const UI_TEXT = {
     serverUnavailable: "لا يمكن الوصول إلى خادم مساحة العمل. تأكد من تشغيل خادم Next.js ثم أعد المحاولة.",
     smartGenerator: "مولّد اجتماعات قصص المستخدم الذكي",
     preparingAudit: "جاري تجهيز التدقيق...",
-    prepareAudit: "تجهيز تدقيق FU الكامل اليوم",
+    prepareAudit: "تحديث اجتماع تدقيق FU الكامل اليوم",
   },
 } as const;

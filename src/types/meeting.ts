@@ -109,6 +109,12 @@ export interface WorkflowStep {
   screenNote?: LocalizedText;
 }
 
+/** Exact step material supplied by the current presentation package. */
+export interface PresentationWorkflowStep extends WorkflowStep {
+  sourceShot?: string;
+  sourceResult?: LocalizedText;
+}
+
 export interface BeforeAfterItem {
   id: string;
   before: LocalizedText;
@@ -129,6 +135,7 @@ export interface ScreenCallout {
 export interface ScreenAttachment {
   id: string;
   imageUrl: string;
+  kind?: "screen" | "input" | "deck";
   title: LocalizedText;
   caption: LocalizedText;
   portal: string;

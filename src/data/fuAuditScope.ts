@@ -1,5 +1,11 @@
 import type { CatalogStory } from "@/lib/storyCatalog";
+import {
+  buildScreenFromDeckEntry,
+  findDeckShotEntry,
+  FU_ROUTE_SHOT_MAP,
+} from "@/data/deckShotResolver";
 import { PORTAL_FLOWS } from "@/data/portalFlows";
+import { TODAY_DEMO_REFERENCE_STORY, TODAY_DEMO_STORIES } from "@/data/todayDemoPackage";
 
 export type FuAuditGroup = "B2B" | "B2C" | "SHARED" | "MERCHANTS" | "ADMIN" | "SETTINGS";
 
@@ -85,31 +91,100 @@ export const FU_AUDIT_SCOPE: FuAuditRoute[] = [
 ];
 
 export function buildFuAuditCatalogStories(): CatalogStory[] {
-  return FU_AUDIT_SCOPE.map((item, index) => ({
-    storyId: `FU-AUDIT-${String(index + 1).padStart(2, "0")}`,
-    title: `${item.labelEn} — safe end-to-end audit`,
-    epic: item.group,
-    feature: item.labelEn,
-    featureFlow: `FU ${item.route} > inspect permissions > execute safe test-data action > verify result > handoff to ${item.counterpartEn}`,
-    moduleTag: `FU-${item.group}`,
-    personaId: `persona-fu-${item.roleEn.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-    personaNameEn: item.roleEn,
-    personaNameAr: item.roleAr,
-    portal: "FU · Fazaa Unified (4400)",
-    description: `${item.operationEn} Counterpart: ${item.counterpartEn}.`,
-    businessContext: `Audit route ${item.route} for the ${item.group} menu and record the resulting state without committing a sensitive action.`,
-    inScope: [item.operationEn, `Expected handoff: ${item.counterpartEn}`, "Test data only"],
-    outScope: ["Real payment", "Real notification", "Delete, approval or security changes"],
-    businessRules: [`Only ${item.roleEn} should execute this route.`, "Sensitive actions require explicit approval before commit.", "The partner/member view must show only the resulting approved state."],
-    ruleIds: [],
-    validations: ["Confirm route loads for the current role.", "Confirm required filters and controls are visible.", "Confirm success, empty or blocked state is explicit."],
-    acceptanceCriteria: [item.operationEn, `Result is traceable to ${item.route}.`, `Counterpart handoff is documented for ${item.counterpartEn}.`],
-    dependsOn: [],
-    related: item.counterpartEn,
-    testCases: [{ id: `TC-${item.id}`, title: `Audit ${item.labelEn}`, type: item.risk, precondition: `Huda is signed in as Super Admin / Workflow Designer.`, steps: `Open ${item.route}; inspect controls; use only test data; verify the resulting state; record the counterpart handoff.`, expected: `The page is usable by the permitted role and no uncommitted sensitive action is performed.` }],
-    origin: "live_discovery",
-    liveUrl: `http://localhost:4400${item.route}`,
-  }));
+  return FU_AUDIT_SCOPE.map((item, index) => {
+    const shotKey = FU_ROUTE_SHOT_MAP[item.route] || "fu/x-home";
+    const entry = findDeckShotEntry(shotKey);
+    const screen = entry
+      ? buildScreenFromDeckEntry(
+          entry,
+          `fu-audit-shot-${item.id}`,
+          {
+            en: `${item.labelEn} (${item.route})`,
+            ar: `${item.labelAr} (${item.route})`,
+          },
+          {
+            en: `${item.operationEn} · Extracted from ${entry.deckLabel} (Slide ${entry.slideNumber}).`,
+            ar: `${item.operationAr} · مستخرجة من دليل النظام (الشريحة ${entry.slideNumber}).`,
+          }
+        )
+      : undefined;
+
+    return {
+      storyId: `FU-AUDIT-${String(index + 1).padStart(2, "0")}`,
+      title: `${item.labelEn} — safe end-to-end audit`,
+      titleAr: `${item.labelAr} — تدقيق شامل آمن`,
+      epic: item.group,
+      feature: item.labelEn,
+      featureFlow: `FU ${item.route} > inspect permissions > execute safe test-data action > verify result > handoff to ${item.counterpartEn}`,
+      packageKey: "fu-audit",
+      packageTitleEn: "FU Menu & Permissions Audit",
+      packageTitleAr: "تدقيق قوائم وصلاحيات FU",
+      packageSubtitleEn: "Every FU route, role boundary and partner handoff",
+      packageSubtitleAr: "كل مسار في FU وحدود الدور وتسليم النتيجة للشريك",
+      moduleTag: `FU-${item.group}`,
+      personaId: `persona-fu-${item.roleEn.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      personaNameEn: item.roleEn,
+      personaNameAr: item.roleAr,
+      portal: "FU · Fazaa Unified (4400)",
+      description: `${item.operationEn} Counterpart: ${item.counterpartEn}.`,
+      descriptionAr: `${item.operationAr} الطرف المقابل: ${item.counterpartAr}.`,
+      businessContext: `Audit route ${item.route} for the ${item.group} menu and record the resulting state without committing a sensitive action.`,
+      businessContextAr: `تدقيق المسار ${item.route} ضمن قائمة ${item.group} والتحقق من الحالة الناتجة دون تنفيذ إجراء حساس غير معتمد.`,
+      inScope: [item.operationEn, `Expected handoff: ${item.counterpartEn}`, "Test data only"],
+      outScope: ["Real payment", "Real notification", "Delete, approval or security changes"],
+      businessRules: [`Only ${item.roleEn} should execute this route.`, "Sensitive actions require explicit approval before commit.", "The partner/member view must show only the resulting approved state."],
+      ruleIds: [],
+      validations: ["Confirm route loads for the current role.", "Confirm required filters and controls are visible.", "Confirm success, empty or blocked state is explicit."],
+      acceptanceCriteria: [item.operationEn, `Result is traceable to ${item.route}.`, `Counterpart handoff is documented for ${item.counterpartEn}.`],
+      dependsOn: [],
+      related: item.counterpartEn,
+      testCases: [{ id: `TC-${item.id}`, title: `Audit ${item.labelEn}`, type: item.risk, precondition: `Huda is signed in as Super Admin / Workflow Designer.`, steps: `Open ${item.route}; inspect controls; use only test data; verify the resulting state; record the counterpart handoff.`, expected: `The page is usable by the permitted role and no uncommitted sensitive action is performed.` }],
+      origin: "live_discovery",
+      liveUrl: `http://localhost:4400${item.route}`,
+      presentationScreenshots: screen ? [screen] : undefined,
+      presentationSteps: [
+        {
+          id: `fu-audit-${item.id}-1`,
+          actor: item.roleEn,
+          system: `Fazaa Unified (${item.route})`,
+          title: { en: `Open ${item.labelEn}`, ar: `فتح ${item.labelAr}` },
+          description: { en: item.operationEn, ar: item.operationAr },
+          badge: { en: `1 · ${item.group}`, ar: `1 · ${item.group}` },
+          sourceShot: shotKey,
+          linkedScreenId: screen?.id,
+          screenNote: screen
+            ? { en: `FU Screen: ${item.labelEn} (${item.route})`, ar: `شاشة FU: ${item.labelAr} (${item.route})` }
+            : undefined,
+        },
+        {
+          id: `fu-audit-${item.id}-2`,
+          actor: item.roleEn,
+          system: "Permissions & Guardrails",
+          title: { en: "Verify Role Scope & Safe Action", ar: "التحقق من صلاحيات الدور والإجراء الآمن" },
+          description: {
+            en: `Confirm only ${item.roleEn} accesses ${item.route}; test with sample data and stop before committing irreversible actions.`,
+            ar: `التأكد من اقتصار الوصول للمسار ${item.route} على دور ${item.roleAr} واستخدام بيانات تجريبية فقط.`,
+          },
+          badge: { en: "2 · Role Check", ar: "2 · الصلاحيات" },
+          sourceShot: shotKey,
+          linkedScreenId: screen?.id,
+        },
+        {
+          id: `fu-audit-${item.id}-3`,
+          actor: item.counterpartEn,
+          system: "Counterpart Portal",
+          title: { en: `Verify Handoff -> ${item.counterpartEn}`, ar: `التحقق من التسليم ← ${item.counterpartAr}` },
+          description: {
+            en: `Confirm only approved/published results appear on ${item.counterpartEn}.`,
+            ar: `التأكد من ظهور الحالة المعتمدة فقط لدى ${item.counterpartAr}.`,
+          },
+          badge: { en: "3 · Handoff", ar: "3 · التسليم" },
+          sourceShot: shotKey,
+          linkedScreenId: screen?.id,
+        },
+      ],
+    };
+  });
 }
 
 export function buildPortalAuditCatalogStories(): CatalogStory[] {
@@ -145,6 +220,6 @@ export function buildPortalAuditCatalogStories(): CatalogStory[] {
 }
 
 export function buildFullAuditCatalogStories(): CatalogStory[] {
-  return [...buildFuAuditCatalogStories(), ...buildPortalAuditCatalogStories()];
+  return [TODAY_DEMO_REFERENCE_STORY, ...TODAY_DEMO_STORIES, ...buildFuAuditCatalogStories()];
 }
 
