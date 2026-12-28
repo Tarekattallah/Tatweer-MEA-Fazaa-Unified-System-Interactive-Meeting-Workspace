@@ -2,9 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Keep generated artifacts away from the OneDrive-managed .next placeholder.
-  // This prevents EBUSY locks on webpack.js during dev/build on Windows.
-  distDir: ".next-local",
+  // Keep generated artifacts away from the OneDrive-managed .next placeholder locally,
+  // while using standard ".next" on Vercel so deployment output detection succeeds automatically.
+  distDir: process.env.VERCEL ? ".next" : ".next-local",
   async headers() {
     return [
       {
