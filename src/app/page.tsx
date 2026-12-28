@@ -19,6 +19,8 @@ import {
   Menu,
   MessageSquareText,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Presentation,
   Radio,
   SlidersHorizontal,
@@ -71,6 +73,7 @@ import InlineNoteCallout from "@/components/InlineNoteCallout";
 import { RequirementEditorModal } from "@/components/RequirementEditorModal";
 import SmartMeetingGeneratorModal from "@/components/SmartMeetingGeneratorModal";
 import type { NoteTargetContext } from "@/components/NoteTrigger";
+import { useMeetingSync } from "@/hooks/useMeetingSync";
 
 function targetTypeToStep(type: NoteTargetType, targetElementId?: string): number {
   if (targetElementId?.startsWith("screen-")) return 0;
@@ -104,6 +107,7 @@ export default function FazaaWorkspacePage() {
   const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
   const [activeMeetingId, setActiveMeetingId] = useState<string>("");
   const activeMeetingIdRef = useRef<string>("");
+  const workspaceRequestRef = useRef(0);
   const activeTopicIdRef = useRef<string>("");
   const [workspace, setWorkspace] = useState<MeetingWorkspacePayload | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
@@ -118,7 +122,9 @@ export default function FazaaWorkspacePage() {
   const [expandAll, setExpandAll] = useState<boolean>(false);
   const [activeWorkflowStep, setActiveWorkflowStep] = useState<number>(0);
   const [presentationMode, setPresentationMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   // Follow Presenter vs Independent View (EPIC 05 TASK 05.03)
   const [followPresenter, setFollowPresenter] = useState(true);
@@ -157,6 +163,12 @@ export default function FazaaWorkspacePage() {
     document.documentElement.dir = isAr ? "rtl" : "ltr";
     document.documentElement.lang = lang;
   }, [lang, isAr]);
+
+  // Reset independent workspace scroll cleanly when changing top-level section
+  useEffect(() => {
+    if (highlightedElementId) return;
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [section, highlightedElementId]);
 
   // Initial auth & health check
   useEffect(() => {
@@ -214,6 +226,10 @@ export default function FazaaWorkspacePage() {
       list[0]?.id ||
       "";
     setActiveMeetingId(targetId);
+    if (!targetId) {
+      setWorkspace(null);
+      setSection("overview");
+    }
   }, []);
 
   useEffect(() => {
@@ -226,14 +242,17 @@ export default function FazaaWorkspacePage() {
   const loadWorkspace = useCallback(
     async (meetingId: string, silent = false) => {
       if (!meetingId) return;
+      const requestId = ++workspaceRequestRef.current;
       if (!silent) setLoadingWorkspace(true);
       try {
         const res = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}`);
+        if (requestId !== workspaceRequestRef.current || activeMeetingIdRef.current !== meetingId) return;
         if (!res.ok) {
           setConnectionOk(false);
           return;
         }
         const data: MeetingWorkspacePayload = await res.json();
+        if (requestId !== workspaceRequestRef.current || activeMeetingIdRef.current !== meetingId) return;
         setWorkspace(data);
         setConnectionOk(true);
 
@@ -304,9 +323,11 @@ export default function FazaaWorkspacePage() {
           }
         }
       } catch {
-        setConnectionOk(false);
+        if (requestId === workspaceRequestRef.current && activeMeetingIdRef.current === meetingId) {
+          setConnectionOk(false);
+        }
       } finally {
-        if (!silent) setLoadingWorkspace(false);
+        if (!silent && requestId === workspaceRequestRef.current) setLoadingWorkspace(false);
       }
     },
     []
@@ -318,65 +339,23 @@ export default function FazaaWorkspacePage() {
     }
   }, [user, activeMeetingId, loadWorkspace]);
 
-  // Multi-User Live Sync Polling (EPIC 05 TASK 05.03 + EPIC 10 TASK 10.02)
-  useEffect(() => {
-    if (!user || !activeMeetingId) return;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/sync`);
-        if (!res.ok) {
-          setConnectionOk(false);
-          return;
-        }
-        const sync = await res.json();
-        setConnectionOk(true);
-
-        setWorkspace((prev) =>
-          prev
-            ? {
-                ...prev,
-                meeting: { ...prev.meeting, status: sync.meetingStatus },
-                presentation: sync.presentation,
-                participants: sync.participants,
-                notes: sync.notes,
-                decisions: sync.decisions,
-                actions: sync.actions,
-                agenda: sync.agenda,
-                isReadOnly: sync.isReadOnly,
-              }
-            : prev
-        );
-
-        // Apply live presenter navigation if user is NOT the presenter who pushed it
-        const pres = sync.presentation;
-        if (
-          pres &&
-          pres.updatedAt &&
-          pres.updatedAt !== lastAppliedPresTimestampRef.current &&
-          pres.updatedByUserId !== user.id
-        ) {
-          lastAppliedPresTimestampRef.current = pres.updatedAt;
-          if (followPresenter) {
-            if (noteDraftDirtyRef.current) {
-              // NEVER drop participant's unsaved note draft! (TASK 05.03)
-              setPresenterMovedWhileDrafting(true);
-            } else {
-              if (pres.activeTopicId) setActiveTopicId(pres.activeTopicId);
-              if (pres.activeRequirementId) setActiveReqId(pres.activeRequirementId);
-              if (typeof pres.activeStep === "number") setActiveStep(pres.activeStep);
-              if (typeof pres.expandAll === "boolean") setExpandAll(pres.expandAll);
-              if (typeof pres.activeWorkflowStep === "number") {
-                setActiveWorkflowStep(pres.activeWorkflowStep);
-              }
-            }
-          }
-        }
-      } catch {
-        setConnectionOk(false);
-      }
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [user, activeMeetingId, followPresenter]);
+  useMeetingSync({
+    user,
+    activeMeetingId,
+    followPresenter,
+    activeMeetingIdRef,
+    noteDraftDirtyRef,
+    lastAppliedPresentationTimestampRef: lastAppliedPresTimestampRef,
+    setConnectionOk,
+    setWorkspace,
+    setActiveMeetingId,
+    setActiveTopicId,
+    setActiveRequirementId: setActiveReqId,
+    setActiveStep,
+    setExpandAll,
+    setActiveWorkflowStep,
+    setPresenterMovedWhileDrafting,
+  });
 
   // Scoped Presenter Sync Push (only host/admin pushes live presentation state)
   const pushPresentationState = useCallback(
@@ -976,6 +955,27 @@ export default function FazaaWorkspacePage() {
     }
   };
 
+  const handlePublishMeeting = async (schedule: { startAt: string; endAt?: string }) => {
+    if (!activeMeetingId) return;
+    try {
+      const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(schedule),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || (isAr ? "تعذر نشر الاجتماع" : "Failed to publish meeting"));
+        return;
+      }
+      await loadWorkspace(activeMeetingId, true);
+      await loadMeetings(activeMeetingId);
+      showToast(isAr ? "تم نشر الاجتماع للمشاركين" : "Meeting published to participants");
+    } catch {
+      showToast(isAr ? "تعذر الاتصال بالخادم" : "Unable to reach server");
+    }
+  };
+
   const handleDeleteCurrentMeeting = async () => {
     if (!activeMeetingId || meetings.length <= 1) return;
     const res = await fetch(`/api/meetings/${encodeURIComponent(activeMeetingId)}`, {
@@ -1172,7 +1172,7 @@ export default function FazaaWorkspacePage() {
       )}
 
       {/* Main Nav Links */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+      <nav className="sidebar-scroll flex-1 min-h-0 overflow-y-auto p-3 space-y-1">
         {visibleNavItems.map((item) => {
           const active = section === item.id;
           return (
@@ -1236,7 +1236,7 @@ export default function FazaaWorkspacePage() {
       </nav>
 
       {/* Authenticated User Footer */}
-      <div className="p-3.5 border-t border-white/10 bg-black/15 space-y-2.5">
+      <div className="shrink-0 p-3.5 border-t border-white/10 bg-black/15 space-y-2.5">
         <div className="flex items-center gap-2.5">
           <span
             className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
@@ -1286,10 +1286,13 @@ export default function FazaaWorkspacePage() {
   );
 
   return (
-    <div dir={isAr ? "rtl" : "ltr"} className="min-h-screen bg-[#F3F6FB] text-slate-900 flex">
-      {/* Desktop Sidebar (hidden in Presenter Mode) */}
-      {!presentationMode && (
-        <aside className="no-print hidden lg:block w-72 shrink-0 sticky top-0 h-screen">
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      className="workspace-shell min-h-screen lg:h-screen lg:overflow-hidden bg-[#F3F6FB] text-slate-900 flex"
+    >
+      {/* Fixed Full-Height Desktop Sidebar (hidden in Presenter Mode or when collapsed) */}
+      {!presentationMode && !sidebarCollapsed && (
+        <aside className="no-print hidden lg:flex lg:flex-col w-72 shrink-0 h-screen overflow-hidden border-e border-white/10 shadow-xl z-20">
           {renderSidebarContent()}
         </aside>
       )}
@@ -1309,20 +1312,43 @@ export default function FazaaWorkspacePage() {
         </div>
       )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Utility & Live Sync Header */}
-        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Main Content Area — Top Bar Fixed, Only Main Body Scrolls */}
+      <div className="workspace-pane flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
+        {/* Top Utility & Live Sync Header (Always Pinned) */}
+        <header className="no-print shrink-0 sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {!presentationMode && (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
-                aria-label="Open menu"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
+                  aria-label="Open menu"
+                >
+                  <Menu className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed((c) => !c)}
+                  className="hidden lg:inline-flex p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#0A2558] transition"
+                  title={
+                    sidebarCollapsed
+                      ? isAr
+                        ? "إظهار القائمة الجانبية"
+                        : "Show sidebar"
+                      : isAr
+                      ? "إخفاء القائمة الجانبية لتوسيع العرض"
+                      : "Collapse sidebar for full-width view"
+                  }
+                  aria-label="Toggle sidebar"
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="w-4 h-4" />
+                  ) : (
+                    <PanelLeftClose className="w-4 h-4" />
+                  )}
+                </button>
+              </>
             )}
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-extrabold text-[#0A2558] truncate">
@@ -1469,7 +1495,7 @@ export default function FazaaWorkspacePage() {
 
         {/* Presenter Mode Compact Agenda Strip */}
         {presentationMode && workspace && (
-          <div className="no-print bg-[#071936] text-white px-4 py-2 flex items-center justify-between gap-3 overflow-x-auto">
+          <div className="no-print shrink-0 bg-[#071936] text-white px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 overflow-x-auto">
             <div className="flex items-center gap-2 shrink-0">
               {workspace.agenda.map((tp, idx) => (
                 <button
@@ -1494,7 +1520,7 @@ export default function FazaaWorkspacePage() {
 
         {/* Historical Read-Only Banner */}
         {workspace?.isReadOnly && (
-          <div className="no-print bg-indigo-50 border-b border-indigo-200 px-4 py-2 text-xs font-semibold text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+          <div className="no-print shrink-0 bg-indigo-50 border-b border-indigo-200 px-4 sm:px-6 lg:px-8 py-2 text-xs font-semibold text-indigo-900 flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5" />
               {t.readOnlyBanner}
@@ -1518,30 +1544,36 @@ export default function FazaaWorkspacePage() {
           </div>
         )}
 
-        {/* Subtle Triple-Click Hint Strip */}
-        {workspace && section !== "notes" && section !== "builder" && section !== "library" && (
-          <div className="no-print bg-blue-50/70 border-b border-blue-100 px-3 sm:px-5 py-1.5 text-[11px] text-[#0A2558] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              💡{" "}
-              {isAr
-                ? "اضغط 3 مرات سريعة (Triple-Click) على أي نص أو عنصر لفتح ملاحظة فورية في مكانه."
-                : "Tip: Triple-click any text or section to drop an instant contextual note right on that spot."}
-            </span>
-            {user.currentVisit && (
-              <span className="font-bold text-indigo-800">
-                {user.fullName} · {isAr ? `الزيارة v${user.currentVisit.visitVersion}` : `Visit v${user.currentVisit.visitVersion}`}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Main Workspace Body */}
+        {/* Main Workspace Body — Independent Smooth Scroll + Full-Width Fluid Canvas */}
         <main
+          ref={mainScrollRef}
           onClick={handleWorkspaceTripleClick}
-          className={`flex-1 w-full mx-auto tatweer-lattice ${
-            presentationMode ? "max-w-6xl p-4 sm:p-8" : "max-w-7xl p-3 sm:p-6"
-          }`}
+          className="workspace-scroll flex-1 min-h-0 overflow-y-auto scroll-smooth w-full tatweer-lattice"
         >
+          {/* Subtle Triple-Click Hint Strip (scrolls away naturally so it never steals sticky viewport space) */}
+          {workspace && section !== "notes" && section !== "builder" && section !== "library" && (
+            <div className="no-print bg-blue-50/75 border-b border-blue-100 px-4 sm:px-6 lg:px-8 xl:px-10 py-1.5 text-[11px] text-[#0A2558] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                💡{" "}
+                {isAr
+                  ? "اضغط 3 مرات سريعة (Triple-Click) على أي نص أو عنصر لفتح ملاحظة فورية في مكانه."
+                  : "Tip: Triple-click any text or section to drop an instant contextual note right on that spot."}
+              </span>
+              {user.currentVisit && (
+                <span className="font-bold text-indigo-800">
+                  {user.fullName} · {isAr ? `الزيارة v${user.currentVisit.visitVersion}` : `Visit v${user.currentVisit.visitVersion}`}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div
+            className={`w-full ${
+              presentationMode
+                ? "px-5 sm:px-8 lg:px-12 py-6 sm:py-8"
+                : "px-4 sm:px-6 lg:px-8 xl:px-10 py-4 sm:py-6"
+            }`}
+          >
           {loadingWorkspace || !workspace ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
               {loadingWorkspace ? (
@@ -1552,9 +1584,13 @@ export default function FazaaWorkspacePage() {
               ) : (
                 <div className="space-y-2">
                   <p className="text-sm font-semibold text-slate-700">
-                    {isAr
-                      ? "لا توجد اجتماعات مصرح بها لحسابك حالياً. استخدم رابط دعوة اجتماع للانضمام."
-                      : "No authorized meetings found for your account yet. Open a meeting invite link to join."}
+                    {user.role === "participant"
+                      ? isAr
+                        ? "لا يوجد اجتماع منشور ومفتوح الآن. ستظهر الأجندة تلقائياً عند بدء موعد الاجتماع."
+                        : "There is no published meeting live right now. The agenda will appear automatically when its scheduled time starts."
+                      : isAr
+                        ? "لا توجد اجتماعات متاحة لهذا الحساب حالياً."
+                        : "No meetings are available for this account yet."}
                   </p>
                 </div>
               )}
@@ -1738,6 +1774,7 @@ export default function FazaaWorkspacePage() {
                   onRefreshWorkspace={() => loadWorkspace(activeMeetingId, true)}
                   onDuplicateMeeting={handleDuplicateMeeting}
                   onDeleteMeeting={handleDeleteCurrentMeeting}
+                  onPublishMeeting={handlePublishMeeting}
                   onOpenSmartGenerator={() => setShowSmartGenerator(true)}
                   onCreateNewMeeting={handleCreateNewMeeting}
                 />
@@ -1753,6 +1790,7 @@ export default function FazaaWorkspacePage() {
               )}
             </>
           )}
+          </div>
         </main>
       </div>
 

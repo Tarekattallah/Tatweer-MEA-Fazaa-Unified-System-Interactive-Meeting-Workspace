@@ -135,7 +135,7 @@ export default function AuthGate({
       }}
     >
       {/* Top Bar — hide small Tatweer logo on desktop (lg+) to avoid duplication with 3D hero */}
-      <div className="max-w-7xl w-full mx-auto px-2 sm:px-6 flex items-center justify-between lg:justify-end gap-3">
+      <div className="max-w-[1440px] w-full mx-auto px-2 sm:px-6 flex items-center justify-between lg:justify-end gap-3">
         <div className="lg:hidden">
           <TatweerLogo />
         </div>
@@ -150,8 +150,8 @@ export default function AuthGate({
       </div>
 
       {/* Main Responsive Two-Zone Layout */}
-      <div className="max-w-7xl mx-auto w-full my-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-6">
-        {/* Left Zone: Interactive CSS 3D Floating & Mouse-Tilt Tatweer Hero Logo */}
+      <div className="max-w-[1440px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-6">
+        {/* Left Zone: Spinning 3D Tatweer hero video */}
         <div className="lg:col-span-5 flex flex-col items-center justify-center">
           <TatweerLogo3DTilt />
         </div>
@@ -420,7 +420,7 @@ export default function AuthGate({
         </div>
       </div>
 
-      <div className="max-w-7xl w-full mx-auto text-center text-[11px] text-blue-200/50">
+      <div className="max-w-[1440px] w-full mx-auto text-center text-[11px] text-blue-200/50">
         © Tatweer AI &amp; Digital Transformation
       </div>
     </div>

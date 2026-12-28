@@ -98,7 +98,7 @@ export default function OverviewSection({
         <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
           {pickText(meeting.title, lang)}
         </h1>
-        <p className="text-sm sm:text-base text-blue-100/85 mt-2 max-w-3xl leading-relaxed">
+        <p className="text-sm sm:text-base text-blue-100/85 mt-2 max-w-5xl leading-relaxed">
           {pickText(meeting.objective, lang) || pickText(meeting.overviewSummary, lang)}
         </p>
 
