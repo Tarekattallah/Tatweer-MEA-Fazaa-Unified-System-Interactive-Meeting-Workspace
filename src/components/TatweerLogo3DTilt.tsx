@@ -78,9 +78,10 @@ export default function TatweerLogo3DTilt({
               transition: glare.active
                 ? "transform 120ms ease-out"
                 : "transform 550ms cubic-bezier(0.22, 1, 0.36, 1)",
-              maskImage: "radial-gradient(circle, black 44%, transparent 74%)",
+              maskImage:
+                "radial-gradient(ellipse 72% 70% at 50% 52%, black 62%, transparent 94%)",
               WebkitMaskImage:
-                "radial-gradient(circle, black 44%, transparent 74%)",
+                "radial-gradient(ellipse 72% 70% at 50% 52%, black 62%, transparent 94%)",
             }}
           >
             <Image
@@ -91,7 +92,7 @@ export default function TatweerLogo3DTilt({
               priority
               unoptimized
               draggable={false}
-              className="w-full max-w-[380px] aspect-square object-contain pointer-events-none select-none scale-[1.06]"
+              className="w-full max-w-[380px] aspect-square object-contain pointer-events-none select-none"
             />
 
             {/* Subtle Studio Light Glare Following Cursor */}
@@ -109,7 +110,7 @@ export default function TatweerLogo3DTilt({
       </div>
 
       {subtitle && (
-        <p className="-mt-4 sm:-mt-5 tracking-[0.26em] text-[11px] sm:text-xs text-slate-200/90 uppercase font-semibold drop-shadow-[0_2px_10px_rgba(4,12,31,0.9)]">
+        <p className="-mt-2 sm:-mt-3 tracking-[0.26em] text-[11px] sm:text-xs text-slate-200/90 uppercase font-semibold drop-shadow-[0_2px_10px_rgba(4,12,31,0.9)]">
           {subtitle}
         </p>
       )}
